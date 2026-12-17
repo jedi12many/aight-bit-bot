@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 
 import characters
+import music
 from config import HOME
 
 URL = "https://api.anthropic.com/v1/messages"
@@ -22,6 +23,11 @@ MODEL = os.environ.get("TENANT_MODEL", "claude-haiku-5-5")
 KEEP = 20                               # messages of history
 WEB = os.environ.get("WEB", "1") != "0"     # WEB=0 turns searching off
 SHOW = re.compile(r"SHOW:\s*(\S*)")
+PLAY = re.compile(r"PLAY:\s*(\S*)")
+# "add this to my favourites", "I love this one"
+LIKE = re.compile(
+    r"\b(?:add|save|put|keep)\b.*\bfavou?rites?\b|\bfavou?rite (?:this|that)\b|"
+    r"\b(?:i|we)\s+(?:really\s+)?(?:love|like)\s+(?:this|that)\b", re.IGNORECASE)
 LINK = re.compile(r"https?://\S+")
 # memory is kept outside the repo, so nothing personal gets committed
 FACTS = HOME / "memory.txt"             # one fact a line; edit freely
@@ -86,8 +92,14 @@ def open_page(url: str) -> None:
         print(f"could not open a browser: {e}")
 
 
-def spoken(piece: str, found: set) -> str:
-    """Act on a SHOW: line and take addresses out of what is said."""
+def spoken(piece: str, found: set, plays: list | None = None) -> str:
+    """Act on SHOW: and PLAY: lines and take them out of what is said."""
+    for path in PLAY.findall(piece):
+        if plays is not None and path in music.known():
+            plays.append(path)          # the server plays it once he has spoken
+        else:
+            print(f"not playing a tune that is not in the list: {path}")
+    piece = PLAY.sub("", piece)
     for url in SHOW.findall(piece):
         # only pages a search really returned: nothing invented
         if url in found and url.startswith(("https://", "http://")):
@@ -109,6 +121,7 @@ class Brain:
             raise ValueError(f"no persona called {name}")
         self.name = name
         self.system = characters.load(name)[1] + RULES
+        self.plays: list = []
         self.past = HOME / f"history-{name}.json"
         try:
             self.history = json.loads(self.past.read_text(encoding="utf-8"))
@@ -138,6 +151,16 @@ class Brain:
         body["system"] += time.strftime("\nIt is now %A %d %B %Y, %H:%M.")
         if place := os.environ.get("LOCATION"):
             body["system"] += f"\nThe speaker lives in {place}."
+        self.plays = []
+        tunes = music.known()
+        if tunes:
+            body["system"] += music.prompt(text, tunes)
+            if music.NOW and LIKE.search(text):
+                if music.add_favourite(music.NOW):
+                    body["system"] += (f"\nJust now the speaker saved {music.NOW} to"
+                                       " their favourites: say so in a few words.")
+                else:
+                    body["system"] += "\nThat tune was already a favourite."
         if WEB:
             body["system"] += WEB_RULES
             body["tools"] = [{"type": "web_search_20250305",
@@ -169,7 +192,7 @@ class Brain:
                         if isinstance(results, list):
                             found.update(r.get("url") for r in results)
                         # say whatever came before the search right away
-                        if words := spoken(pending, found):
+                        if words := spoken(pending, found, self.plays):
                             yield words
                         answer, pending = answer + " ", ""
                         continue
@@ -181,9 +204,9 @@ class Brain:
                     while match := SENTENCE_END.search(pending):
                         sentence = pending[:match.start()]
                         pending = pending[match.end():]
-                        if words := spoken(sentence, found):
+                        if words := spoken(sentence, found, self.plays):
                             yield words
-            if words := spoken(pending, found):
+            if words := spoken(pending, found, self.plays):
                 yield words
             if not answer.strip():
                 raise RuntimeError("claude api: empty reply")

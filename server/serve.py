@@ -22,12 +22,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import wave
 from pathlib import Path
 
 import config  # first: the modules below read settings as they load
 import characters
+import music
 from brain import MODEL, Brain, load_key
 from ears import Ears
 from launch import launch
@@ -188,6 +190,33 @@ def main() -> None:
             except Exception as e:      # the c64 may simply be off
                 print(f"could not start the c64: {e}")
 
+        timers: list = []
+
+        def cancel_timers() -> None:
+            for t in timers:
+                t.cancel()
+            timers.clear()
+
+        def music_later(path: str, wait: float) -> None:
+            """Play a tune once he has finished speaking, then bring him back."""
+            def go() -> None:
+                try:
+                    music.play(path)
+                    print(f"playing {music.title(path)}")
+                except RuntimeError as e:
+                    print(f"error: {e}")
+                    return
+                back = threading.Timer(
+                    float(os.environ.get("MUSIC_MINUTES", "5")) * 60, start_c64)
+                back.daemon = True
+                timers.append(back)
+                back.start()
+            cancel_timers()
+            t = threading.Timer(wait, go)
+            t.daemon = True
+            timers.append(t)
+            t.start()
+
         def drop():
             nonlocal client
             if client:
@@ -211,7 +240,9 @@ def main() -> None:
             start = time.monotonic()
             try:
                 more = False
+                seconds = 0.0
                 for mood, fx, pcm in perform(line, brain, heard):
+                    seconds += min(len(pcm), MAX_BYTES) / RATE
                     # a key from the c64 means the listener is cutting in
                     if client and select.select([client], [], [], 0)[0]:
                         break
@@ -219,6 +250,8 @@ def main() -> None:
                     if not more:
                         print(f"first audio after {time.monotonic() - start:.1f}s")
                     more = True
+                if brain and brain.plays:
+                    music_later(brain.plays[-1], seconds + 1.5)
             except (RuntimeError, OSError, subprocess.CalledProcessError) as e:
                 print(f"error: {e}")
                 if heard:
@@ -249,7 +282,8 @@ def main() -> None:
             word, _, rest = line.partition(" ")
             if word == "/persona":
                 switch(rest.strip())
-            elif word == "/launch":
+            elif word in ("/launch", "/stop"):
+                cancel_timers()         # bring facey back now
                 start_c64()
             else:
                 return False

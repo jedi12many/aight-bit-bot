@@ -98,6 +98,18 @@ monty), `PIPER_MODEL`, `PITCH`, `LOCATION`, `MIC`, `WHISPER_MODEL`,
 `STYLE`. Add `_NAME` to a voice setting
 for one character only, such as `PITCH_MONTY=1.12`.
 
+## SID music
+
+Monty can pick a tune and play it on the Ultimate's own SID player. Once, tell it
+where your `.sid` files are (`SID_ROOT=/USB0/HVSC` in `bot config`; the smaller the
+folder, the faster the scan), then `bot sids`. After that:
+
+- "Play something spooky", "Play some Rob Hubbard": he picks one from your collection.
+- "Add this to my favourites": saved; he leans towards them when choosing.
+
+While a tune plays the Ultimate's player owns the screen, so facey is away. He comes
+back after `MUSIC_MINUTES` (default 5), or at once with `bot launch` or `/stop`.
+
 ## Things to say
 
 - "Remember that my name is ...": saved in `~/.facey64/memory.txt`.

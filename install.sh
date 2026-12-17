@@ -66,6 +66,8 @@ LOCATION=$place
 # WHISPER_MODEL=base.en
 # TENANT_MODEL=claude-haiku-5-5
 # WEB=0
+# SID_ROOT=/USB0/HVSC      where your .sid files are on the Ultimate (then: bot sids)
+# MUSIC_MINUTES=5
 # AUTOLAUNCH=0
 CONF
 fi

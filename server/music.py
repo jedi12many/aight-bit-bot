@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""SID music: find tunes on the Ultimate, play them, keep favourites.
+
+usage: music.py scan      list the .sid files on the Ultimate (once, or after adding more)
+
+Playing a tune uses the Ultimate's own SID player, which replaces facey while the
+music plays; facey is started again afterwards. Settings: SID_ROOT (folder to
+scan, such as /USB0/HVSC; the smaller, the faster), MUSIC_MINUTES (how long
+before facey returns, default 5).
+"""
+import ftplib
+import os
+import random
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+import config
+from config import HOME
+
+INDEX = HOME / "sids.txt"               # one path a line
+FAVOURITES = HOME / "favourites.txt"    # one path a line
+MAX_FILES, MAX_DEPTH, MAX_SECONDS = 40000, 8, 600
+NOW = ""                                # what is playing, as a path
+
+UNIX = re.compile(r"^([dl-])\S+\s+\d+\s+\S+\s+\S+\s+\d+\s+\S+\s+\d+\s+\S+\s+(.+)$")
+DOS = re.compile(r"^\S+\s+\S+\s+(<DIR>|\d+)\s+(.+)$")
+
+
+def _entries(ftp: ftplib.FTP, path: str) -> list[tuple[str, bool]]:
+    """(name, is_folder) for everything in a folder."""
+    try:
+        return [(name, facts.get("type") == "dir")
+                for name, facts in ftp.mlsd(path, facts=["type"])
+                if facts.get("type") in ("dir", "file")]
+    except (ftplib.error_perm, AttributeError):
+        pass                            # the server has no MLSD: parse LIST
+    lines: list[str] = []
+    ftp.retrlines(f"LIST {path}", lines.append)
+    found = []
+    for line in lines:
+        if match := UNIX.match(line):
+            found.append((match[2], match[1] == "d"))
+        elif match := DOS.match(line):
+            found.append((match[2], match[1] == "<DIR>"))
+    return [(n, d) for n, d in found if n not in (".", "..")]
+
+
+def scan(ftp: ftplib.FTP, root: str) -> list[str]:
+    """Every .sid under root."""
+    found: list[str] = []
+    deadline = time.monotonic() + MAX_SECONDS
+    todo = [(root.rstrip("/") or "", 0)]
+    while todo and len(found) < MAX_FILES and time.monotonic() < deadline:
+        folder, depth = todo.pop()
+        try:
+            entries = _entries(ftp, folder or "/")
+        except (ftplib.Error, OSError):
+            continue                    # unreadable folder: skip it
+        for name, is_folder in sorted(entries, reverse=True):
+            path = f"{folder}/{name}"
+            if is_folder and depth < MAX_DEPTH:
+                todo.append((path, depth + 1))
+            elif not is_folder and name.lower().endswith(".sid"):
+                found.append(path)
+    return sorted(found)
+
+
+def build_index() -> int:
+    import launch
+    c64 = os.environ.get("C64U_IP")
+    if not c64:
+        raise RuntimeError("C64U_IP is not set (see `bot config`)")
+    root = os.environ.get("SID_ROOT", "/")
+    with ftplib.FTP(c64, timeout=20) as ftp:
+        ftp.login("anonymous", launch.password())
+        paths = scan(ftp, root)
+    INDEX.parent.mkdir(mode=0o700, exist_ok=True)
+    INDEX.write_text("\n".join(paths) + "\n", encoding="utf-8")
+    return len(paths)
+
+
+def known() -> set:
+    try:
+        return set(INDEX.read_text(encoding="utf-8").split("\n")) - {""}
+    except OSError:
+        return set()
+
+
+def favourites() -> list[str]:
+    try:
+        return [p for p in FAVOURITES.read_text(encoding="utf-8").split("\n") if p]
+    except OSError:
+        return []
+
+
+def add_favourite(path: str) -> bool:
+    if not path or path in favourites():
+        return False
+    with FAVOURITES.open("a", encoding="utf-8") as f:
+        f.write(path + "\n")
+    return True
+
+
+def title(path: str) -> str:
+    """A tune's path as words: .../Hubbard_Rob/Commando.sid -> Commando (Hubbard Rob)."""
+    parts = path.rsplit("/", 2)
+    name = parts[-1].removesuffix(".sid").removesuffix(".SID")
+    by = parts[-2] if len(parts) > 2 else ""
+    return f"{name} ({by})".replace("_", " ") if by else name.replace("_", " ")
+
+
+def prompt(text: str, tunes: set) -> str:
+    """What the character is told about the music on offer."""
+    words = [w for w in re.findall(r"[a-z0-9]{3,}", text.lower())
+             if w not in {"the", "play", "some", "music", "tune", "song", "can",
+                          "you", "something", "put", "another", "please", "sid"}]
+    paths = sorted(tunes)
+    matches = [p for p in paths if words and all(w in p.lower() for w in words)]
+    if not matches and words:
+        matches = [p for p in paths if any(w in p.lower() for w in words)]
+    chosen = (favourites() + random.sample(matches, min(len(matches), 25))
+              + random.sample(paths, min(len(paths), 25)))
+    seen: list[str] = []
+    for p in chosen:
+        if p in tunes and p not in seen:
+            seen.append(p)
+    out = ("\nYou can play C64 music on the machine. To play a tune, end your reply"
+           " with a new line reading PLAY: followed by one path copied exactly from"
+           " the list below. Pick one that fits the mood or request, and say its"
+           " name and composer in a few words. Never read paths aloud and only say"
+           " you are playing something if you include the line. The music takes"
+           " over the screen for a few minutes. The speaker's favourites are marked"
+           " with *.\n")
+    if NOW:
+        out += f"Playing now: {NOW}\n"
+    fav = set(favourites())
+    out += "\n".join(("* " if p in fav else "  ") + p for p in seen) + "\n"
+    return out
+
+
+def play(path: str) -> None:
+    import launch
+    c64 = os.environ.get("C64U_IP")
+    if not c64:
+        raise RuntimeError("C64U_IP is not set")
+    secret = launch.password()
+    request = urllib.request.Request(
+        f"http://{c64}/v1/runners:sidplay?file={urllib.parse.quote(path, safe='/')}",
+        method="PUT", headers={"X-Password": secret} if secret else {})
+    try:
+        urllib.request.urlopen(request, timeout=10).close()
+    except OSError as e:
+        raise RuntimeError(f"could not play {path} on {c64}: {e}") from e
+    global NOW
+    NOW = path
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["scan"]:
+        sys.exit(__doc__)
+    try:
+        print(f"found {build_index()} tunes")
+    except (RuntimeError, OSError, ftplib.Error) as e:
+        sys.exit(f"could not scan the c64: {e}")
