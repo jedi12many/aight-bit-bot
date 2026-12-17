@@ -251,7 +251,9 @@ def main() -> None:
                         print(f"first audio after {time.monotonic() - start:.1f}s")
                     more = True
                 if brain and brain.plays:
-                    music_later(brain.plays[-1], seconds + 1.5)
+                    # the c64 takes a little longer over speech than the sums say, so pad it
+                    music_later(brain.plays[-1], seconds * 1.15 + float(
+                        os.environ.get("MUSIC_DELAY", "3")))
             except (RuntimeError, OSError, subprocess.CalledProcessError) as e:
                 print(f"error: {e}")
                 if heard:

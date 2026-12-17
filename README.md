@@ -109,6 +109,7 @@ folder, the faster the scan), then `bot sids`. After that:
 
 While a tune plays the Ultimate's player owns the screen, so facey is away. He comes
 back after `MUSIC_MINUTES` (default 5), or at once with `bot launch` or `/stop`.
+If a tune cuts in while he is still talking, raise `MUSIC_DELAY` (seconds, default 3) in `bot config`.
 
 ## Things to say
 

@@ -68,6 +68,9 @@ LOCATION=$place
 # WEB=0
 # SID_ROOT=/USB0/HVSC      where your .sid files are on the Ultimate (then: bot sids)
 # MUSIC_MINUTES=5
+# seconds to wait after he finishes speaking before the tune starts; raise it
+# if the tune cuts in on him
+#MUSIC_DELAY=3
 # AUTOLAUNCH=0
 CONF
 fi
