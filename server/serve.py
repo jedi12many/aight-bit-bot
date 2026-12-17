@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""1b: send speech to the C64 over the LAN.
+
+usage: serve.py [port]
+
+The C64 (shard/face.prg) connects here. At the prompt, type either the path of an
+audio file, or a sentence to speak (needs PIPER_MODEL=/path/to/voice.onnx).
+Start the line with a mood to set the face, e.g. "/sad i lost the signal".
+
+Press space on the C64 to talk into the mic, and again to stop (see ears.py).
+
+With an API key (see brain.py), a plain line is a question for Claude. Lines that
+start with a mood, and audio files, are still performed exactly as typed.
+
+Message: see protocol.md. Trusted LAN only: there is no authentication.
+"""
+import os
+import re
+import select
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import wave
+from pathlib import Path
+
+import config  # first: the modules below read settings as they load
+import characters
+from brain import MODEL, Brain, load_key
+from ears import Ears
+from launch import launch
+
+RATE = 8000
+MAX_BYTES = RATE * 60
+FRAME = RATE // 20                      # one mouth position per 50 ms
+MOODS = ["neutral", "happy", "sad", "annoyed", "surprised", "thinking"]
+EFFECTS = ["", "fireworks", "hearts", "sparkle", "glitch"]     # 0 is none
+# silence sent ahead of each line, for outputs that swallow the start
+LEAD = bytes(RATE * int(os.environ.get("LEAD_MS", "0")) // 1000)
+
+
+def to_pcm(path: str, pitch: float = 1) -> bytes:
+    # raise the pitch, then restore the speed
+    shift = [] if pitch == 1 else [
+        "-af", f"aresample=22050,asetrate={round(22050 * pitch)},atempo={1 / pitch}"]
+    return subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", path, *shift, "-ac", "1",
+         "-ar", str(RATE), "-f", "s8", "-"],
+        check=True, capture_output=True).stdout
+
+
+_voices = {}
+
+
+def load_voice(persona: str = ""):
+    """Load each Piper voice once; loading it per line is slow."""
+    model = characters.voice(persona or "tenant")
+    if not model:
+        raise RuntimeError("PIPER_MODEL is not set")
+    if not Path(model).is_file():
+        raise RuntimeError(f"no voice at {model}; fetch it with `bot voice NAME`")
+    if model not in _voices:
+        from piper import PiperVoice
+        _voices[model] = PiperVoice.load(model)
+    return _voices[model]
+
+
+def speak(text: str, persona: str = "") -> bytes:
+    voice = load_voice(persona)
+    # above 1 is brighter, below 1 is deeper
+    pitch = characters.pitch(persona or "tenant")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = str(Path(tmp) / "say.wav")
+        with wave.open(path, "wb") as wav:
+            voice.synthesize_wav(text, wav)
+        return to_pcm(path, pitch)
+
+
+def mouth_levels(pcm: bytes) -> bytes:
+    """Loudness of each frame as a mouth position, 0 (shut) to 3."""
+    loud = []
+    for i in range(0, len(pcm), FRAME):
+        chunk = pcm[i:i + FRAME]
+        loud.append(sum(abs(b - 256 if b > 127 else b) for b in chunk) / len(chunk))
+    peak = max(loud, default=0) or 1
+    return bytes((v > peak * 0.08) + (v > peak * 0.3) + (v > peak * 0.6)
+                 for v in loud)
+
+
+def message(pcm: bytes, mood: int, more: bool = False, fx: int = 0) -> bytes:
+    pcm = pcm[:MAX_BYTES]
+    levels = mouth_levels(pcm)
+    header = struct.pack("<HIBH", round(6_250_000 / RATE), len(pcm),
+                         mood | (fx << 3) | (0x80 if more else 0), len(levels))
+    return b"AF" + header + levels + pcm
+
+
+def is_audio_file(line: str) -> bool:
+    try:
+        return Path(line).is_file()
+    except OSError:                     # e.g. a sentence too long for a name
+        return False
+
+
+def split_tags(line: str) -> tuple[int | None, int, str]:
+    """Take leading /mood and /effect tags off a line."""
+    mood, fx = None, 0
+    while line.startswith("/"):
+        head, _, rest = line.partition(" ")
+        if head[1:] in MOODS:
+            mood = MOODS.index(head[1:])
+        elif head[1:] and head[1:] in EFFECTS:
+            fx = EFFECTS.index(head[1:])
+        else:
+            break
+        line = rest.strip()
+    return mood, fx, line
+
+
+TALK, DONE, NEXT = b"T", b"S", b"P"      # sent by the C64
+
+
+def make_ears():
+    try:
+        return Ears()
+    except Exception as e:              # missing package or model download
+        print(f"mic disabled: {e}")
+        return None
+
+
+def perform(line: str, brain, heard: bool = False):
+    """Turn a typed or spoken line into (mood, effect, audio), one a sentence."""
+    verbatim = not heard and (line.startswith("/") or is_audio_file(line))
+    mood, fx = 0, 0
+    if not heard:
+        tag, fx, line = split_tags(line)
+        mood = tag or 0
+    if not heard and is_audio_file(line):
+        yield mood, fx, to_pcm(line)
+        return
+    persona = os.environ.get("PERSONA") or "tenant"
+    if brain and not verbatim:
+        # a reply is always spoken, never opened as a file
+        name = persona = brain.name
+        sentences = brain.stream(line)
+    else:
+        name = None
+        sentences = [line]
+    for sentence in sentences:
+        tag, effect, sentence = split_tags(sentence)
+        if tag is not None:
+            mood = tag
+        fx = effect or fx
+        if not sentence:
+            continue
+        if name:
+            print(f"{name} ({MOODS[mood]})> {sentence}")
+        yield mood, fx, speak(sentence, persona)
+        fx = 0                          # an effect plays once
+
+
+def main() -> None:
+    port = int(sys.argv[1] if len(sys.argv) > 1
+               else os.environ.get("PORT", 6464))
+    key = load_key()
+    brain = Brain(key) if key else None
+    print(f"brain: {MODEL}" if brain else
+          "no api key: lines are spoken as typed")
+    ears = make_ears()
+    persona = os.environ.get("PERSONA") or "tenant"
+    try:
+        load_voice(persona)             # so the first reply is not slow
+    except (RuntimeError, OSError) as e:
+        print(f"voice: {e}")
+    prompt = "you> " if brain else "say> "
+
+    with socket.create_server(("0.0.0.0", port)) as server:
+        print(f"listening on port {port}")
+        client = None
+        interactive = sys.stdin.isatty()
+        watch_stdin = True
+
+        def start_c64() -> None:
+            try:
+                launch()
+            except Exception as e:      # the c64 may simply be off
+                print(f"could not start the c64: {e}")
+
+        def drop():
+            nonlocal client
+            if client:
+                client.close()
+                client = None
+            if ears:
+                ears.cancel()
+
+        def send(mood: int, pcm: bytes, more: bool = False, fx: int = 0) -> None:
+            if not client:
+                print("no c64 connected")
+                return
+            try:
+                client.sendall(message(pcm, mood, more, fx))
+                print(f"sent {len(pcm[:MAX_BYTES])} bytes")
+            except OSError:
+                print("c64 went away")
+                drop()
+
+        def respond(line: str, heard: bool = False) -> None:
+            start = time.monotonic()
+            try:
+                more = False
+                for mood, fx, pcm in perform(line, brain, heard):
+                    # a key from the c64 means the listener is cutting in
+                    if client and select.select([client], [], [], 0)[0]:
+                        break
+                    send(mood, pcm if more else LEAD + pcm, more, fx)
+                    if not more:
+                        print(f"first audio after {time.monotonic() - start:.1f}s")
+                    more = True
+            except (RuntimeError, OSError, subprocess.CalledProcessError) as e:
+                print(f"error: {e}")
+                if heard:
+                    send(0, b"")        # take the face out of "thinking"
+
+        def switch(name: str = "") -> None:
+            """Change character: the one named, or the next in the list."""
+            names = characters.names()
+            if not name:
+                now = os.environ.get("PERSONA") or "tenant"
+                at = names.index(now) if now in names else -1
+                name = names[(at + 1) % len(names)]
+            if name not in names:
+                print(f"characters: {', '.join(names)}")
+                return
+            if brain:
+                brain.use(name)
+            os.environ["PERSONA"] = name      # so its own voice settings apply
+            print(f"now talking to {name}")
+            try:                        # a typed-style line, spoken as is
+                hello = f"/happy /sparkle {characters.hello(name)}"
+                for mood, fx, pcm in perform(hello, None):
+                    send(mood, pcm, False, fx)
+            except (RuntimeError, OSError, subprocess.CalledProcessError) as e:
+                print(f"error: {e}")
+
+        def command(line: str) -> bool:
+            word, _, rest = line.partition(" ")
+            if word == "/persona":
+                switch(rest.strip())
+            elif word == "/launch":
+                start_c64()
+            else:
+                return False
+            return True
+
+        if os.environ.get("C64U_IP") and os.environ.get("AUTOLAUNCH", "1") != "0":
+            start_c64()
+        else:
+            print("start face.prg on the C64")
+
+        print(prompt, end="", flush=True)
+        while True:
+            watch = [server] + ([client] if client else [])
+            if watch_stdin:
+                watch.append(sys.stdin)
+            try:
+                ready = select.select(watch, [], [])[0]
+            except KeyboardInterrupt:
+                break
+
+            if server in ready:         # new or restarted c64
+                drop()
+                client, addr = server.accept()
+                print(f"\nc64 connected from {addr[0]}\n{prompt}", end="",
+                      flush=True)
+                continue
+
+            if client and client in ready:
+                try:
+                    keys = client.recv(64)
+                except OSError:
+                    keys = b""
+                if not keys:
+                    print("\nc64 disconnected")
+                    drop()
+                for k in (keys[i:i + 1] for i in range(len(keys))):
+                    try:
+                        if k == NEXT:
+                            switch()
+                        elif not ears:
+                            if k == DONE:
+                                send(0, b"")
+                        elif k == TALK:
+                            ears.start()
+                            print("\nlistening...")
+                        elif k == DONE:
+                            began = time.monotonic()
+                            heard = ears.stop()
+                            print(f"transcribed in {time.monotonic() - began:.1f}s")
+                            print(f"heard> {heard}")
+                            if heard:
+                                respond(heard, heard=True)
+                            else:
+                                send(0, b"")
+                    except Exception as e:
+                        print(f"mic error: {e}")
+                        send(0, b"")
+                print(prompt, end="", flush=True)
+
+            if sys.stdin in ready:
+                line = sys.stdin.readline()
+                if not line:
+                    if interactive:
+                        break
+                    watch_stdin = False         # running as a service
+                elif line.strip() and not command(line.strip()):
+                    if ears:
+                        ears.cancel()
+                    respond(line.strip())
+                print(prompt, end="", flush=True)
+
+        drop()
+        print()
+
+
+if __name__ == "__main__":
+    main()

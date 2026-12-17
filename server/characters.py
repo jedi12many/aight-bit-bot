@@ -1,0 +1,66 @@
+"""Characters: one text file each, holding a personality and optionally a voice.
+
+Yours live in ~/.facey64/characters/NAME.txt and win over the ones that
+come with the code (server/persona*.txt). A file may start with settings:
+
+    # voice: en_US-ryan-low     a Piper voice in ~/.facey64/voices, or a path
+    # pitch: 1.1                above 1 is brighter, below 1 is deeper
+    # hello: What ho!           said when you switch to this character
+"""
+import os
+import re
+from pathlib import Path
+
+from config import HOME
+
+BUNDLED = Path(__file__).parent
+MINE = HOME / "characters"
+HEADER = re.compile(r"#\s*(voice|pitch|hello)\s*:\s*(.*)", re.IGNORECASE)
+
+
+def _files() -> dict:
+    found = {"tenant": BUNDLED / "persona.txt"}
+    for path in sorted(BUNDLED.glob("persona-*.txt")):
+        found[path.stem.removeprefix("persona-")] = path
+    for path in sorted(MINE.glob("*.txt")):
+        found[path.stem] = path
+    return found
+
+
+def names() -> list:
+    return list(_files())
+
+
+def load(name: str) -> tuple[dict, str]:
+    """The settings and the personality of a character (empty if unknown)."""
+    path = _files().get(name)
+    if not path:
+        return {}, ""
+    settings, lines = {}, path.read_text(encoding="utf-8-sig").splitlines()
+    while lines and (not lines[0].strip() or lines[0].startswith("#")):
+        if match := HEADER.match(lines.pop(0)):
+            if value := match[2].strip():
+                settings[match[1].lower()] = value
+    return settings, "\n".join(lines).strip() + "\n"
+
+
+def _pick(name: str, key: str, variable: str, default: str) -> str:
+    """NAME_CHARACTER in the config, then the file, then the general NAME."""
+    return (os.environ.get(f"{variable}_{name.upper()}")
+            or load(name)[0].get(key)
+            or os.environ.get(variable) or default)
+
+
+def voice(name: str) -> str:
+    value = _pick(name, "voice", "PIPER_MODEL", "")
+    if value and not value.endswith(".onnx"):
+        value = str(HOME / "voices" / f"{value}.onnx")
+    return value
+
+
+def pitch(name: str) -> float:
+    return float(_pick(name, "pitch", "PITCH", "1"))
+
+
+def hello(name: str) -> str:
+    return load(name)[0].get("hello") or f"Hello, {name} here."

@@ -1,0 +1,124 @@
+# facey64
+
+An AI assistant with a voice and a face, played through a Commodore 64 Ultimate.
+
+![The face: moods, lip sync and effects](docs/demo.gif)
+
+*Rendered on a PC from the C64 drawing code.*
+
+## Install (mini PC)
+
+One time, on the Ultimate (F2 menu): Command Interface **enabled**, RAM Expansion
+Unit **enabled, 16 MB**, Map Ultimate Audio $DF20-DFFF **enabled**, and the FTP
+and web (REST) services on.
+
+An Anthropic API key is optional. With one, it answers you. Without one, it says
+whatever you type. To add a key, put `ANTHROPIC_API_KEY=...` in `~/claude.api`
+(`chmod 600` it). Then:
+
+```sh
+git clone https://github.com/jedi12many/facey64
+cd facey64
+./install.sh
+~/.local/bin/bot start
+```
+
+It asks for the C64's address and password, then uploads the program, starts it
+and connects. Nothing is typed on the C64. After this it starts when you log in
+to the mini PC's desktop. If the C64 was off at the time: `bot launch`.
+
+## No API key: type to talk
+
+```sh
+bot run
+say> /happy /fireworks we have lift off
+```
+
+Each line is spoken as typed, with the mood and effect you tag it with. If a
+microphone is set up, space on the C64 records you and the character says it back.
+
+## Make your own characters
+
+| Command | Does |
+|---|---|
+| `bot new pirate` | create a character from a template |
+| `bot edit monty` | change one, including the built-in ones |
+| `bot voice en_US-ryan-low` | download another Piper voice |
+
+Each is a text file in `~/.facey64/characters/`, so updates never overwrite
+it. The optional lines at the top pick its voice, pitch and greeting; the rest
+describes who it is (used when there is an API key). `bot restart`, then press
+`p` on the C64.
+
+## Day to day
+
+| Command | Does |
+|---|---|
+| `bot start` / `stop` / `restart` | the background server |
+| `bot logs` | what it heard and said |
+| `bot run` | run in this terminal, so you can type to it |
+| `bot launch` | (re)start the program on the C64 |
+| `bot config` | edit settings, then `bot restart` |
+| `bot update` | pull the latest and restart |
+
+## Keys on the C64
+
+| Key | Does |
+|---|---|
+| space | start and stop talking |
+| p | next character |
+| c | colour theme: moods, green, amber, white |
+| f | try the effects |
+| s | SID sounds on or off |
+| + / - | voice volume (from the next sentence) |
+| h | quiet hum, to keep sleepy speakers awake |
+| r | replay |
+| q | quit |
+
+After three quiet minutes it dozes off.
+
+## Settings
+
+`~/.facey64/config`, one `NAME=value` a line: `PERSONA` (tenant,
+monty), `PIPER_MODEL`, `PITCH`, `LOCATION`, `MIC`, `WHISPER_MODEL`,
+`TENANT_MODEL`, `WEB=0`, `AUTOLAUNCH=0`, `C64U_IP`. Add `_NAME` to a voice setting
+for one character only, such as `PITCH_MONTY=1.12`.
+
+## Things to say
+
+- "Remember that my name is ...": saved in `~/.facey64/memory.txt`.
+- "Show me how to solder a capacitor": searches the web and opens a page.
+- "Show me ...": pages you list in `~/.facey64/sites.txt`, one
+  `name: address` a line, open without a search.
+
+Recent conversation, remembered facts, the time and `LOCATION` are sent to the
+Claude API with each question. API use and web searches are billed to your key.
+
+## Typing to it (`bot run`)
+
+A plain line is a question. A line starting with tags is spoken as typed, such as
+`/happy /fireworks we did it` (moods: neutral happy sad annoyed surprised
+thinking; effects: fireworks hearts sparkle glitch). `/persona monty` and
+`/launch` also work.
+
+## Code
+
+- `shard/` C64 program; `dist/face.prg` is the built copy
+- `server/` mini PC code
+- `protocol.md` message format
+
+The server has no authentication: allow port 6464 on your LAN only.
+
+## Building the C64 program
+
+Only needed after changing `shard/`. Needs `git`, `make` and `cc65`:
+
+```sh
+git clone https://github.com/barryw/ultimate-uci-sdk vendor/ultimate-uci-sdk
+make -C shard face.prg && cp shard/face.prg dist/
+```
+
+## License
+
+MIT (see `LICENSE`). `dist/THIRD_PARTY.txt` covers the Ultimate SDK built into
+`face.prg`.

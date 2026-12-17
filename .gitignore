@@ -1,0 +1,9 @@
+vendor/
+*.prg
+*.o
+*.map
+*.wav
+*.onnx
+__pycache__/
+!dist/face.prg
+.venv/

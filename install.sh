@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Set up facey64 on the mini PC (Debian or Ubuntu based). Safe to re-run.
+#
+# usage: ./install.sh      run as yourself, not with sudo
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+repo="$PWD"
+data="$HOME/.facey64"
+(( EUID )) || { echo "run this as yourself, not root; it asks for sudo itself"; exit 1; }
+
+# the project used to be called aight-bit-bot: retire that service and keep
+# its settings, memory and voices
+old="$HOME/.aight-bit-bot"
+if [[ -f "$HOME/.config/systemd/user/aight-bit-bot.service" ]]; then
+    systemctl --user stop aight-bit-bot 2>/dev/null || true
+    rm -f "$HOME/.config/systemd/user/aight-bit-bot.service" \
+          "$HOME/.config/autostart/aight-bit-bot.desktop"
+fi
+if [[ -d "$old" && ! -e "$data" ]]; then
+    mv "$old" "$data"
+    [[ -f "$data/config" ]] && sed -i "s#$old/#$data/#g" "$data/config"
+    echo "moved your settings and memory to $data"
+fi
+
+need=()
+command -v ffmpeg >/dev/null || need+=(ffmpeg)
+command -v arecord >/dev/null || need+=(alsa-utils)
+command -v xdg-open >/dev/null || need+=(xdg-utils)
+python3 -c 'import ensurepip' 2>/dev/null || need+=(python3-venv)
+if (( ${#need[@]} )); then
+    echo "installing: ${need[*]}"
+    sudo apt-get update && sudo apt-get install -y "${need[@]}"
+fi
+
+[[ -x .venv/bin/python ]] || python3 -m venv .venv
+.venv/bin/pip install -q --upgrade -r server/requirements.txt
+
+mkdir -p "$data/voices"
+chmod 700 "$data"
+voice=en_GB-alan-medium
+if [[ ! -f "$data/voices/$voice.onnx" ]]; then
+    if [[ -f "$voice.onnx" && -f "$voice.onnx.json" ]]; then
+        cp "$voice.onnx" "$voice.onnx.json" "$data/voices/"
+    else
+        .venv/bin/python -m piper.download_voices "$voice" --data-dir "$data/voices"
+    fi
+fi
+
+if [[ ! -f "$data/config" ]]; then
+    read -rp "C64 Ultimate IP address [10.0.0.89]: " ip
+    while [[ " $(hostname -I) " == *" ${ip:-10.0.0.89} "* ]]; do
+        read -rp "That is this mini PC. The C64 Ultimate's address: " ip
+    done
+    read -rp "Where you live, for weather questions (town or ZIP, blank to skip): " place
+    cat > "$data/config" <<CONF
+# facey64 settings. After changing: bot restart
+C64U_IP=${ip:-10.0.0.89}
+PERSONA=monty
+PIPER_MODEL=$data/voices/$voice.onnx
+PITCH_MONTY=1.12
+# PITCH_TENANT=0.9
+# PIPER_MODEL_TENANT=$data/voices/another-voice.onnx
+LOCATION=$place
+# MIC=plughw:CARD=SoloCast
+# WHISPER_MODEL=base.en
+# TENANT_MODEL=claude-haiku-5-5
+# WEB=0
+# AUTOLAUNCH=0
+CONF
+fi
+
+if [[ ! -f "$HOME/c64.pwd" ]]; then
+    read -rsp "Ultimate network password (blank if none): " pw; echo
+    (umask 077; printf '%s\n' "$pw" > "$HOME/c64.pwd")
+fi
+[[ -f "$HOME/claude.api" ]] || echo "no ~/claude.api: type-to-talk mode (bot run). Add ANTHROPIC_API_KEY=... to it for conversation."
+
+ip="$(sed -n 's/^C64U_IP=//p' "$data/config")"
+if command -v ufw >/dev/null && sudo ufw status | grep -q '^Status: active'; then
+    src="$(ip -o -4 route get "$ip" | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+    [[ -n "$src" ]] && sudo ufw allow from "${src%.*}.0/24" to any port 6464 proto tcp
+fi
+
+mkdir -p "$HOME/.local/bin" "$HOME/.config/systemd/user" "$HOME/.config/autostart"
+ln -sf "$repo/tools/bot" "$HOME/.local/bin/bot"
+cat > "$HOME/.config/systemd/user/facey64.service" <<UNIT
+[Unit]
+Description=facey64 server
+
+[Service]
+WorkingDirectory=$repo
+ExecStart="$repo/.venv/bin/python" "$repo/server/serve.py"
+Environment=PYTHONUNBUFFERED=1
+# a plain file: not every system lets you read your own journal
+StandardOutput=append:$data/server.log
+StandardError=inherit
+Restart=on-failure
+RestartSec=5
+UNIT
+# started by the desktop at login, so it can open pages in your browser
+cat > "$HOME/.config/autostart/facey64.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=facey64
+Exec=sh -c "systemctl --user import-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY; systemctl --user restart facey64"
+DESKTOP
+systemctl --user daemon-reload
+
+echo
+echo "done. start it now with:  ~/.local/bin/bot start"

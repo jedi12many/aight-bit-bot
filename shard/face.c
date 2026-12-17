@@ -1,0 +1,499 @@
+/*
+ * 2: the face. Receives speech from server/serve.py, plays it on Ultimate Audio
+ * and moves the mouth from the loudness track sent with it.
+ *
+ * Keys: space starts and stops talking, p next character, c colours, f effects,
+ * s sid sounds, h quiet sid hum, + and - volume, r replay, q quit.
+ * The server can write its own address into server_patch before uploading.
+ * Keep string literals lowercase: cc65 turns uppercase into PETSCII graphics.
+ */
+#include <conio.h>
+#include <stdio.h>
+#include <string.h>
+#include <ultimate.h>
+
+#include "face_draw.h"
+
+#define PORT 6464
+#define MAX_FRAMES 1200             /* 60 s at 20 frames a second */
+#define JIFFY (*(volatile uint8_t *)0xa2)
+#define SIDREG ((uint8_t *)0xd400)
+#define SLEEP_AFTER 10800u          /* three quiet minutes */
+#define THEMES 4
+#define NOTES 6
+
+/* found by these four bytes and filled in with the server's address */
+static uint8_t server_patch[20] = { 0xde, 0x64, 0xc0, 0x9f };
+
+static const uint8_t border[THEMES] = { 6, 5, 9, 12 };
+static const uint8_t tints[THEMES] = { 0, 13, 8, 1 };    /* 0: mood colours */
+
+enum { STING_BLIP = FXS, STINGS };
+/* sid frequency high bytes, one note each five jiffies; 0 is a rest */
+static const uint8_t tunes[STINGS][NOTES] = {
+    { 0 },
+    { 0x22, 0x2b, 0x33, 0x45, 0x00, 0x45 },     /* fireworks */
+    { 0x2b, 0x33, 0x00, 0x2b, 0x45, 0x45 },     /* hearts */
+    { 0x45, 0x52, 0x67, 0x8b, 0x00, 0x00 },     /* sparkle */
+    { 0x80, 0x11, 0x90, 0x0a, 0x70, 0x00 },     /* glitch */
+    { 0x00 },                                   /* sleep is silent */
+    { 0x45, 0x33, 0x00, 0x00, 0x00, 0x00 }      /* heard you */
+};
+
+static uint8_t buf[512];
+static uint8_t header[11];
+static uint8_t levels[2][MAX_FRAMES];
+static uint8_t *track = levels[0];
+static uint8_t slot;
+static uint16_t frames, frame, age;
+static char host[16];
+static uint8_t sock;
+static ultimate_audio_voice voice;
+static uint8_t listening;
+static uint8_t mood = NEUTRAL, mouth, talking, hum, ticks, last, look = 1, tear;
+static uint8_t theme, fx, fx_step, fx_ticks, sound = 1, asleep, demo;
+static uint8_t sting_id, note = NOTES, note_ticks;
+static uint8_t volume = UA_VOLUME_MAX;
+static uint16_t idle;
+
+static int check(const char *step, uint8_t err)
+{
+    if (err == ULTIMATE_OK)
+        return 1;
+    cclearxy(0, 24, 40);
+    gotoxy(0, 24);
+    cprintf("%s: %s", step, ultimate_strerror(err));
+    return 0;
+}
+
+static void set_hum(uint8_t on)
+{
+    SIDREG[0] = 0x80;                  /* low note */
+    SIDREG[1] = 0x03;
+    SIDREG[5] = 0x99;                  /* slow attack and decay */
+    SIDREG[6] = 0x49;                  /* low sustain, slow release */
+    SIDREG[24] = 10;                   /* master volume, 0..15: tune by ear */
+    SIDREG[4] = on ? 0x11 : 0x10;      /* triangle, gate on or off */
+}
+
+/* one jiffy of the current sound effect, on sid voice 2 */
+static void sing(void)
+{
+    uint8_t wave;
+
+    if (note >= NOTES || ++note_ticks < 5)
+        return;
+    note_ticks = 0;
+    wave = sting_id == FX_GLITCH ? 0x80 : 0x10;       /* noise or triangle */
+    SIDREG[11] = wave;                                /* gate off */
+    if (++note >= NOTES || !tunes[sting_id][note])
+        return;
+    SIDREG[8] = tunes[sting_id][note];
+    SIDREG[11] = wave | 1;
+}
+
+static void sting(uint8_t id)
+{
+    if (!sound)
+        return;
+    sting_id = id;
+    SIDREG[7] = 0;
+    SIDREG[12] = 0x09;                                /* quick attack */
+    SIDREG[13] = 0x00;
+    SIDREG[24] = 10;
+    note = 0xff;
+    note_ticks = 4;                                   /* start next jiffy */
+}
+
+static void draw_face(void)
+{
+    draw_brows(mood);
+    draw_eyes(mood, look, 0);
+    mouth = 0;
+    draw_mouth(mood, 0);
+    CLEAR(10, 13, 1, 8);
+    CLEAR(29, 13, 1, 8);
+}
+
+static void stop_fx(void)
+{
+    if (fx == FX_GLITCH) {
+        CLEAR(0, 0, 40, 21);
+        draw_face();
+    } else if (fx) {
+        clear_margins();
+    }
+    fx = FX_NONE;
+}
+
+static void start_fx(uint8_t which)
+{
+    stop_fx();
+    if (which >= FXS)
+        return;
+    fx = which;
+    fx_step = 0;
+    fx_ticks = 5;
+    sting(which);
+}
+
+/* any key or message: wake if dozing */
+static void stir(void)
+{
+    idle = 0;
+    if (asleep) {
+        asleep = 0;
+        stop_fx();
+        draw_face();
+    }
+}
+
+static void play(void)
+{
+    if (voice.length == 0)
+        return;
+    if (hum)
+        set_hum(0);
+    if (check("configure", ultimate_audio_configure(&voice)) &&
+        check("play", ultimate_audio_start(voice.channel, voice.flags))) {
+        talking = 1;
+        frame = 0;
+        ticks = 0;
+        last = JIFFY;
+    }
+}
+
+/* called constantly; does its work once per elapsed jiffy (1/60 s) */
+static void animate(void)
+{
+    uint8_t now = JIFFY;
+    uint8_t open;
+
+    while (last != now) {
+        ++last;
+        ++age;
+        sing();
+
+        if (fx && ++fx_ticks == 6) {
+            fx_ticks = 0;
+            draw_fx(fx, fx_step++);
+            if (fx_step >= (fx == FX_GLITCH ? 8 : 32) && fx != FX_SLEEP)
+                stop_fx();
+        }
+
+        if (!talking && !listening && !asleep && ++idle == SLEEP_AFTER) {
+            asleep = 1;
+            draw_eyes(mood, look, 1);
+            start_fx(FX_SLEEP);
+        }
+
+        if (talking && ++ticks == 3) {
+            ticks = 0;
+            open = frame < frames ? track[frame] : 0;
+            if (open != mouth) {
+                mouth = open;
+                draw_mouth(mood, open);
+            }
+            if (++frame >= frames) {
+                talking = 0;
+                draw_mouth(mood, mouth = 0);
+                if (hum)
+                    set_hum(1);
+            }
+        }
+
+        if (asleep)
+            continue;
+        if ((age & 255) == 0)
+            draw_eyes(mood, look, 1);               /* blink */
+        else if ((age & 255) == 8)
+            draw_eyes(mood, look, 0);
+        else if ((age & 511) == 300) {
+            look = (age & 512) ? 0 : 2;             /* glance aside */
+            draw_eyes(mood, look, 0);
+        } else if ((age & 511) == 360) {
+            look = 1;
+            draw_eyes(mood, look, 0);
+        }
+
+        if (mood == SAD && (age & 7) == 0) {
+            draw_tears(tear);
+            tear = (tear + 1) % 7;
+        }
+    }
+}
+
+static void status(const char *text)
+{
+    cclearxy(0, 21, 40);
+    cputsxy(2, 21, text);
+}
+
+static void tell_server(uint8_t byte)
+{
+    static uint8_t key;
+    uint16_t sent;
+
+    key = byte;
+    check("write", ultimate_net_write(sock, &key, 1, &sent));
+}
+
+/* tell the server to start or stop recording */
+static void talk(void)
+{
+    listening = !listening;
+    if (listening) {
+        ultimate_audio_stop(0);             /* keep ourselves off the mic */
+        talking = 0;
+        stop_fx();
+        note = NOTES;
+        SIDREG[11] = 0;
+        if (hum)
+            set_hum(0);
+        mood = SURPRISED;
+        draw_face();
+        status("listening... space when done");
+        tell_server(0x54);                  /* ascii "T" */
+    } else {
+        mood = THINKING;
+        draw_face();
+        sting(STING_BLIP);
+        status("");
+        tell_server(0x53);                  /* ascii "S" */
+    }
+}
+
+static void apply_theme(void)
+{
+    tint = tints[theme];
+    bgcolor(0);
+    bordercolor(border[theme]);
+    textcolor(tint ? tint : 15);
+    cclearxy(0, 23, 40);
+    cclearxy(0, 24, 40);
+    cputsxy(1, 23, "space talk  p who  c colour  f effect");
+    cputsxy(1, 24, "s sfx h hum +- vol r replay q quit");
+    draw_face();
+}
+
+static int command(char key)
+{
+    stir();
+    if (key == 'q')
+        return 0;
+    if (key == ' ')
+        talk();
+    if (key == 'r' && !listening)
+        play();
+    if (key == 'h')
+        set_hum(hum = !hum);
+    if (key == 's') {
+        sound = !sound;
+        note = NOTES;
+        SIDREG[11] = 0;
+        status(sound ? "sounds on" : "sounds off");
+    }
+    if (key == 'c') {
+        theme = (theme + 1) % THEMES;
+        apply_theme();
+    }
+    if (key == 'f') {
+        demo = demo % (FX_GLITCH) + 1;
+        start_fx(demo);
+    }
+    if (key == 'p' && !listening)
+        tell_server(0x50);                  /* ascii "P" */
+    if (key == '+' && volume < UA_VOLUME_MAX)
+        volume = volume + 8 > UA_VOLUME_MAX ? UA_VOLUME_MAX : volume + 8;
+    if (key == '-' && volume > 7)
+        volume -= 8;
+    return 1;
+}
+
+/*
+ * Read up to want bytes into buf, animating while there is nothing to read.
+ * The request is never larger than what is wanted (plus the firmware's 2-byte
+ * count), so the next message stays queued. Returns 0 to quit.
+ */
+static int receive(uint32_t want, uint16_t *got)
+{
+    uint16_t ask = want > sizeof(buf) - 2 ? sizeof(buf) : (uint16_t)want + 2;
+    uint8_t err;
+    char key;
+
+    do {
+        animate();
+        if (kbhit()) {
+            key = cgetc();
+            if (!command(key))
+                return 0;
+        }
+        err = ultimate_net_read(sock, buf, ask, got);
+        if (err == ULTIMATE_END) {
+            check("server hung up", ULTIMATE_END);
+            return 0;
+        }
+        if (!check("read", err))
+            return 0;
+    } while (*got == 0);
+    return 1;
+}
+
+static int receive_into(uint8_t *dst, uint16_t len)
+{
+    uint16_t done = 0, got;
+
+    while (done < len) {
+        if (!receive(len - done, &got))
+            return 0;
+        memcpy(dst + done, buf, got);
+        done += got;
+    }
+    return 1;
+}
+
+/* read and throw away: the rest of a reply that was talked over */
+static int discard(uint32_t len)
+{
+    uint16_t got;
+
+    while (len) {
+        if (!receive(len, &got))
+            return 0;
+        len -= got;
+    }
+    return 1;
+}
+
+static int receive_message(void)
+{
+    uint16_t got, rate, count;
+    uint32_t length, base, done = 0;
+    uint8_t next, more;
+
+    if (!receive_into(header, sizeof(header)))
+        return 0;
+    count = header[9] | ((uint16_t)header[10] << 8);
+    if (header[0] != 0x41 || header[1] != 0x46 ||   /* ascii "AF" */
+        count > MAX_FRAMES) {
+        check("bad header", ULTIMATE_ERR_PROTOCOL);
+        return 0;
+    }
+    rate = header[2] | ((uint16_t)header[3] << 8);
+    length = header[4] | ((uint32_t)header[5] << 8) |
+             ((uint32_t)header[6] << 16) | ((uint32_t)header[7] << 24);
+    more = header[8] & 0x80;    /* a later sentence of the same reply */
+    next = header[8] & 0x07;
+    if (next >= MOODS)
+        next = NEUTRAL;
+
+    if (more && listening)
+        return discard(count + length);
+    stir();
+
+    if (!more) {                /* a new reply replaces whatever is going on */
+        ultimate_audio_stop(0);
+        talking = 0;
+        voice.length = 0;
+        if (listening) {
+            listening = 0;
+            status("");
+        }
+        mood = THINKING;
+        draw_face();
+    }
+
+    /* load into the buffer that is not playing, 512k apart */
+    slot ^= 1;
+    base = slot ? 0x80000UL : 0;
+    if (!receive_into(levels[slot], count))
+        return 0;
+    while (done < length) {
+        if (!receive(length - done, &got))
+            return 0;
+        if (!check("reu", ultimate_reu_stash((uint16_t)buf, base + done, got)))
+            return 0;
+        done += got;
+    }
+
+    while (talking) {           /* let the previous sentence finish */
+        animate();
+        if (kbhit() && !command(cgetc()))
+            return 0;
+    }
+    if (listening)              /* cut off while loading or waiting */
+        return 1;
+
+    mood = next;
+    frames = count;
+    track = levels[slot];
+    draw_face();
+    if ((header[8] >> 3) & 0x0f)
+        start_fx((header[8] >> 3) & 0x0f);
+    voice.channel = 0;
+    voice.flags = 0;            /* signed 8-bit mono, no loop */
+    voice.volume = volume;
+    voice.pan = UA_PAN_CENTER;
+    voice.reu_address = base;
+    voice.length = length;
+    voice.rate = rate;
+    play();
+    return 1;
+}
+
+static void ask_host(void)
+{
+    uint8_t n = 0;
+    char c;
+
+    printf("server ip: ");
+    cursor(1);
+    while ((c = cgetc()) != '\n') {
+        if (c == CH_DEL && n > 0) {
+            --n;
+            cputc(c);
+        } else if (((c >= '0' && c <= '9') || c == '.') && n < sizeof(host) - 1) {
+            host[n++] = c;
+            cputc(c);
+        }
+    }
+    cursor(0);
+    host[n] = 0;
+    printf("\n");
+}
+
+int main(void)
+{
+    clrscr();
+    printf("facey64\n\n");
+
+    if (ultimate_init() != ULTIMATE_OK || !ultimate_reu_available() ||
+        ultimate_audio_init() != ULTIMATE_OK) {
+        printf("check command interface, reu and\nultimate audio in the f2 menu\n");
+        return 1;
+    }
+    if (server_patch[4]) {
+        memcpy(host, server_patch + 4, sizeof(host) - 1);
+        printf("server %s\n", host);
+    } else {
+        ask_host();
+    }
+    while (!check("connect", ultimate_net_connect(host, PORT, &sock))) {
+        printf("\n\nis the server running? r retries,\nany other key types a new address\n");
+        if (cgetc() != 'r')
+            ask_host();
+    }
+
+    clrscr();
+    apply_theme();
+    last = JIFFY;
+    draw_face();
+
+    while (receive_message())
+        ;
+
+    ultimate_audio_stop(0);
+    set_hum(0);
+    SIDREG[11] = 0;
+    return 0;
+}

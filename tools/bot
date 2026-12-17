@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Control facey64 on the mini PC.
+set -euo pipefail
+repo="$(dirname "$(dirname "$(readlink -f "$0")")")"
+unit=facey64
+desktop_env() {
+    systemctl --user import-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY 2>/dev/null || true
+}
+
+data="$HOME/.facey64"
+# the name of a character: keep it simple, it becomes a file name
+need_name() {
+    [[ "${1:-}" =~ ^[a-z0-9_-]+$ ]] || { echo "give a name in lowercase letters, digits, - or _"; exit 1; }
+}
+edit_character() {
+    "${EDITOR:-nano}" "$data/characters/$1.txt"
+    echo "saved. load it with: bot restart   then press p on the C64 to reach it"
+}
+
+case "${1:-help}" in
+    start)   desktop_env; systemctl --user restart $unit; echo "started; watch it with: bot logs" ;;
+    restart) desktop_env; systemctl --user restart $unit ;;
+    stop)    systemctl --user stop $unit ;;
+    status)  systemctl --user status $unit --no-pager ;;
+    logs)    tail -n 50 -F "$HOME/.facey64/server.log" ;;
+    run)     systemctl --user stop $unit 2>/dev/null || true     # in this terminal, to type at it
+             exec "$repo/.venv/bin/python" "$repo/server/serve.py" ;;
+    launch)  exec "$repo/.venv/bin/python" "$repo/server/launch.py" ;;
+    config)  "${EDITOR:-nano}" "$HOME/.facey64/config" ;;
+    new)     need_name "${2:-}"; mkdir -p "$data/characters"
+             [[ -f "$data/characters/$2.txt" ]] || cat > "$data/characters/$2.txt" <<TEMPLATE
+# voice: en_GB-alan-medium
+# pitch: 1.0
+# hello: Hello, $2 here.
+You are $2. Describe in a few sentences who this character is, how they talk,
+what they love and what they cannot stand.
+TEMPLATE
+             edit_character "$2" ;;
+    edit)    need_name "${2:-}"; mkdir -p "$data/characters"
+             if [[ ! -f "$data/characters/$2.txt" ]]; then
+                 source="$repo/server/persona-$2.txt"
+                 [[ "$2" == tenant ]] && source="$repo/server/persona.txt"
+                 [[ -f "$source" ]] || { echo "no character called $2; make one with: bot new $2"; exit 1; }
+                 cp "$source" "$data/characters/$2.txt"
+             fi
+             edit_character "$2" ;;
+    voice)   [[ -n "${2:-}" ]] || { echo "usage: bot voice en_US-ryan-low"; exit 1; }
+             "$repo/.venv/bin/python" -m piper.download_voices "$2" --data-dir "$data/voices" ;;
+    update)  git -C "$repo" pull --ff-only
+             "$repo/install.sh"
+             desktop_env; systemctl --user restart $unit ;;
+    *)       echo "usage: bot start|stop|restart|status|logs|run|launch|config|new NAME|edit NAME|voice NAME|update" ;;
+esac
