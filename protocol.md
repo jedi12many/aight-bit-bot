@@ -32,3 +32,5 @@ the speech has finished, then copies one frame into the SID on each interrupt. A
 tune on a 60 Hz machine skips every sixth interrupt. Any key other than space, `+` and
 `-` stops it. The server makes the frames by running the tune in an emulator
 (`server/sidrender.py`).
+
+`AX` (two bytes, no body) stops the music.

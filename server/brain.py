@@ -97,6 +97,10 @@ def spoken(piece: str, found: set, plays: list | None = None) -> str:
     """Act on SHOW: and PLAY: lines and take them out of what is said."""
     for path in PLAY.findall(piece):
         path = path.strip().strip("`'\" ")
+        if path.upper() == "STOP":
+            if plays is not None:
+                plays.append("STOP")        # the server stops the music
+            continue
         tunes = {t.lower(): t for t in music.known()}
         if plays is not None and path.lower() in tunes:
             plays.append(tunes[path.lower()])   # played once he has spoken

@@ -33,7 +33,7 @@ static uint8_t *screen_to = (uint8_t *)0x0400, *colour_to = (uint8_t *)0xd800;
 
 /* music.s plays one frame of SID registers per interrupt, from the REU */
 extern volatile uint8_t music_on;
-extern uint8_t music_skip, music_pos[3];
+extern uint8_t music_skip, music_duck, music_pos[3];
 extern uint16_t music_left;
 void music_start(void);
 void music_stop(void);
@@ -312,6 +312,7 @@ static void talk(void)
         mood = SURPRISED;
         draw_face();
         status("listening... space when done");
+        music_duck = 0;                     /* the mic would hear the music */
         tell_server(0x54);                  /* ascii "T" */
     } else {
         mood = THINKING;
@@ -319,6 +320,7 @@ static void talk(void)
         draw_face();
         sting(STING_BLIP);
         status("");
+        music_duck = 15;                    /* the music is back */
         tell_server(0x53);                  /* ascii "S" */
     }
 }
@@ -516,6 +518,10 @@ static int receive_message(void)
         return 0;
     if (header[0] == 0x41 && header[1] == 0x4d)     /* ascii "AM" */
         return receive_music();
+    if (header[0] == 0x41 && header[1] == 0x58) {   /* ascii "AX": stop the music */
+        music_stop();
+        return 1;
+    }
     if (!receive_into(header + 2, sizeof(header) - 2))
         return 0;
     count = header[9] | ((uint16_t)header[10] << 8);

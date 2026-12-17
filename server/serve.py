@@ -273,12 +273,17 @@ def main() -> None:
                     if client and select.select([client], [], [], 0)[0]:
                         break
                     send(mood, pcm if more else LEAD + pcm, more, fx)
-                    if brain and brain.plays and not job and music_mode != "ultimate":
+                    if (brain and brain.plays and brain.plays[-1] != "STOP" and not job
+                            and music_mode != "ultimate"):
                         job = music.message_later(brain.plays[-1])  # while he talks
                     if not more:
                         print(f"first audio after {time.monotonic() - start:.1f}s")
                     more = True
-                if brain and brain.plays and music_mode == "ultimate":
+                if brain and brain.plays and brain.plays[-1] == "STOP":
+                    if client and music_mode != "ultimate":
+                        client.sendall(b"AX")
+                    cancel_timers()
+                elif brain and brain.plays and music_mode == "ultimate":
                     # the c64 takes a little longer over speech than the sums say, so pad it
                     music_later(brain.plays[-1], seconds * 1.15 + float(
                         os.environ.get("MUSIC_DELAY", "3")))

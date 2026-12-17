@@ -10,10 +10,11 @@
 ;   _music_skip  0, or n: let every n-th interrupt go by (a 50 Hz tune on a
 ;                60 Hz machine)
 ;   _music_on    non-zero while a tune plays
+;   _music_duck  loudest volume allowed, 0-15 (0 while he listens to you)
 ; void _music_start(void);  void _music_stop(void);
 
         .export _music_start, _music_stop
-        .export _music_pos, _music_left, _music_skip, _music_on
+        .export _music_pos, _music_left, _music_skip, _music_on, _music_duck
 
 FRAME   = 25                    ; SID registers $d400-$d418
 SID     = $d400
@@ -31,6 +32,8 @@ _music_on:      .res 1
 _music_left:    .res 2
 _music_pos:     .res 3
 _music_skip:    .res 1
+_music_duck:    .res 1
+level:          .res 1
 count:          .res 1
 frame:          .res FRAME
 
@@ -50,6 +53,8 @@ _music_start:
         sta IRQVEC
         lda #>handler
         sta IRQVEC+1
+        lda #15
+        sta _music_duck
         lda #1
         sta _music_on
 started: cli
@@ -82,7 +87,7 @@ handler:
         bcc play
         lda #0
         sta count
-        beq done                ; always: let this one go by
+        jmp done                ; let this one go by
 
 play:   lda #<frame
         sta REU_C64
@@ -101,6 +106,17 @@ play:   lda #<frame
         sta REU_CTL             ; both addresses count up
         lda #FETCH
         sta REU_CMD             ; the CPU waits while it runs
+
+        lda frame+24            ; the volume, but no louder than the duck allows
+        and #$0f
+        cmp _music_duck
+        bcc loud
+        lda _music_duck
+loud:   sta level
+        lda frame+24
+        and #$f0
+        ora level
+        sta frame+24
 
         ldx #FRAME-1            ; downwards: gates after the envelopes
 copy:   lda frame,x
@@ -123,7 +139,9 @@ counted:
 low:    dec _music_left
         lda _music_left
         ora _music_left+1
-        bne done
+        beq finished
+        jmp done
+finished:
 
         lda #0                  ; the end: silence, and no more fetching
         sta _music_on

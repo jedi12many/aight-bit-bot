@@ -106,7 +106,9 @@ smaller the folder, the faster the scan), then `bot sids`. After that:
 
 - "Play something spooky", "Play some Rob Hubbard": he picks one from your collection.
 - "Add this to my favourites": saved; he leans towards them when choosing.
-- Any key on the C64 stops the music (space still talks to him, and he can talk over it).
+- "Stop the music": he stops it. Any key on the C64 other than space, `+` and `-` does too.
+- Space talks to him as usual. The music goes quiet while you hold the floor, so the
+  microphone hears you rather than the speaker, and comes back when you finish.
 
 How it works: the server fetches the tune from the Ultimate and runs it in a small
 6502 emulator, writing down the SID registers for every frame. Facey receives those

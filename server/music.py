@@ -200,6 +200,7 @@ def prompt(text: str, tunes: set) -> str:
            " list below, then speak as usual. Pick one that fits the mood or request,"
            " and say its name and composer in a few words. Never read paths aloud and"
            " only say you are playing something if you include the line. " + where +
+           " To stop the music without playing another, begin with the line PLAY: STOP."
            " The speaker's favourites are marked with *.\n")
     if NOW:
         out += f"Playing now: {NOW}\n"
