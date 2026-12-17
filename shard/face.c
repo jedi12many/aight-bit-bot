@@ -3,7 +3,8 @@
  * and moves the mouth from the loudness track sent with it.
  *
  * Keys: space starts and stops talking, p next character, c colours, f effects,
- * s sid sounds, h quiet sid hum, + and - volume, r replay, q quit.
+ * s sid sounds, h quiet sid hum, + and - volume, r replay, m makeover, q quit.
+ * In the facey77 makeover the colour key changes the rain.
  * The server can write its own address into server_patch before uploading.
  * Keep string literals lowercase: cc65 turns uppercase into PETSCII graphics.
  */
@@ -12,7 +13,15 @@
 #include <string.h>
 #include <ultimate.h>
 
+/* face_draw.h draws here: the screen, or facey77's hidden copy */
+static uint8_t *screen_to = (uint8_t *)0x0400, *colour_to = (uint8_t *)0xd800;
+#define SCREEN screen_to
+#define COLOUR colour_to
 #include "face_draw.h"
+
+#define RAIN_SCREEN ((uint8_t *)0x0400)
+#define RAIN_COLOUR ((uint8_t *)0xd800)
+#include "matrix.h"
 
 #define PORT 6464
 #define MAX_FRAMES 1200             /* 60 s at 20 frames a second */
@@ -23,7 +32,7 @@
 #define NOTES 6
 
 /* found by these four bytes and filled in with the server's address */
-static uint8_t server_patch[20] = { 0xde, 0x64, 0xc0, 0x9f };
+static uint8_t server_patch[21] = { 0xde, 0x64, 0xc0, 0x9f };    /* + style */
 
 static const uint8_t border[THEMES] = { 6, 5, 9, 12 };
 static const uint8_t tints[THEMES] = { 0, 13, 8, 1 };    /* 0: mood colours */
@@ -55,6 +64,8 @@ static uint8_t theme, fx, fx_step, fx_ticks, sound = 1, asleep, demo;
 static uint8_t sting_id, note = NOTES, note_ticks;
 static uint8_t volume = UA_VOLUME_MAX;
 static uint16_t idle;
+static uint8_t style;               /* 0: facey64, 1: facey77 */
+static uint8_t waiting, linger, rain_ticks, fade_ticks, drawn;
 
 static int check(const char *step, uint8_t err)
 {
@@ -196,10 +207,27 @@ static void animate(void)
             }
             if (++frame >= frames) {
                 talking = 0;
+                linger = 120;
                 draw_mouth(mood, mouth = 0);
                 if (hum)
                     set_hum(1);
             }
+        }
+
+        if (style) {
+            ++rain_ticks;
+            /* the face surfaces to speak, half shows while it listens */
+            if (++fade_ticks >= 2) {
+                uint8_t want = talking || linger ? 16 : listening || waiting ? 7 : 0;
+
+                fade_ticks = 0;
+                if (reveal < want)
+                    ++reveal;
+                else if (reveal > want)
+                    --reveal;
+            }
+            if (linger && !talking)
+                --linger;
         }
 
         if (asleep)
@@ -220,6 +248,15 @@ static void animate(void)
             draw_tears(tear);
             tear = (tear + 1) % 7;
         }
+    }
+
+    if (style && drawn != now) {    /* at most once a jiffy */
+        drawn = now;
+        if (rain_ticks >= (asleep ? 5 : 2)) {
+            rain_ticks = 0;
+            rain_step(theme);
+        }
+        compose();
     }
 }
 
@@ -256,6 +293,7 @@ static void talk(void)
         tell_server(0x54);                  /* ascii "T" */
     } else {
         mood = THINKING;
+        waiting = 1;
         draw_face();
         sting(STING_BLIP);
         status("");
@@ -265,15 +303,33 @@ static void talk(void)
 
 static void apply_theme(void)
 {
-    tint = tints[theme];
+    tint = style ? 0 : tints[theme];
     bgcolor(0);
-    bordercolor(border[theme]);
+    bordercolor(style ? 0 : border[theme]);
     textcolor(tint ? tint : 15);
     cclearxy(0, 23, 40);
     cclearxy(0, 24, 40);
-    cputsxy(1, 23, "space talk  p who  c colour  f effect");
-    cputsxy(1, 24, "s sfx h hum +- vol r replay q quit");
+    cputsxy(1, 23, "space talk p who c colour m makeover");
+    cputsxy(1, 24, "f fx s sfx h hum +- vol r again q quit");
     draw_face();
+}
+
+/* swap between the plain face and the one behind the rain */
+static void set_style(uint8_t which)
+{
+    style = which;
+    screen_to = (uint8_t *)0x0400;
+    colour_to = (uint8_t *)0xd800;
+    CLEAR(0, 0, 40, 21);
+    palette = mood_colour;
+    if (style) {
+        matrix_init();
+        screen_to = shadow;
+        colour_to = shadow_colour;
+        palette = neon;
+    }
+    fx = FX_NONE;
+    apply_theme();
 }
 
 static int command(char key)
@@ -293,6 +349,8 @@ static int command(char key)
         SIDREG[11] = 0;
         status(sound ? "sounds on" : "sounds off");
     }
+    if (key == 'm')
+        set_style(!style);
     if (key == 'c') {
         theme = (theme + 1) % THEMES;
         apply_theme();
@@ -390,6 +448,7 @@ static int receive_message(void)
     if (more && listening)
         return discard(count + length);
     stir();
+    waiting = 0;
 
     if (!more) {                /* a new reply replaces whatever is going on */
         ultimate_audio_stop(0);
@@ -441,6 +500,30 @@ static int receive_message(void)
     return 1;
 }
 
+/* a few seconds to pick a look; otherwise the configured one */
+static uint8_t choose_style(void)
+{
+    uint16_t ticks_left = 240;
+    uint8_t seen = JIFFY;
+    char key;
+
+    printf("\n4: facey64   7: facey77\n");
+    while (ticks_left) {
+        if (kbhit()) {
+            key = cgetc();
+            if (key == '4')
+                return 0;
+            if (key == '7')
+                return 1;
+        }
+        if (seen != JIFFY) {
+            seen = JIFFY;
+            --ticks_left;
+        }
+    }
+    return server_patch[20] == 7;
+}
+
 static void ask_host(void)
 {
     uint8_t n = 0;
@@ -464,6 +547,8 @@ static void ask_host(void)
 
 int main(void)
 {
+    static uint8_t look_wanted;
+
     clrscr();
     printf("facey64\n\n");
 
@@ -478,6 +563,7 @@ int main(void)
     } else {
         ask_host();
     }
+    look_wanted = choose_style();
     while (!check("connect", ultimate_net_connect(host, PORT, &sock))) {
         printf("\n\nis the server running? r retries,\nany other key types a new address\n");
         if (cgetc() != 'r')
@@ -485,9 +571,8 @@ int main(void)
     }
 
     clrscr();
-    apply_theme();
     last = JIFFY;
-    draw_face();
+    set_style(look_wanted);
 
     while (receive_message())
         ;

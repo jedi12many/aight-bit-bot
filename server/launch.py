@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Put face.prg on the Ultimate and start it, over the LAN.
 
-usage: launch.py
+usage: launch.py [facey64|facey77]
 
 Needs C64U_IP (config or environment). The password, if the Ultimate has one, is
 read from C64U_PASSWORD or ~/c64.pwd. This machine's address is written into the
@@ -22,13 +22,15 @@ MARKER = bytes([0xde, 0x64, 0xc0, 0x9f])
 REMOTE = "/SD/facey64/face.prg"
 
 
-def patch(prg: bytes, address: str) -> bytes:
-    """Fill in the server address that face.c leaves room for."""
+def patch(prg: bytes, address: str, style: str = "") -> bytes:
+    """Fill in the server address and look that face.c leaves room for."""
     at = prg.find(MARKER)
     if at < 0 or len(address) > 15:
         raise RuntimeError("face.prg has no room for the server address")
     at += len(MARKER)
-    return prg[:at] + address.encode("ascii").ljust(16, b"\0") + prg[at + 16:]
+    look = bytes([7 if "77" in style else 4])
+    return (prg[:at] + address.encode("ascii").ljust(16, b"\0") + look
+            + prg[at + 17:])
 
 
 def password() -> str:
@@ -49,7 +51,8 @@ def launch() -> None:
     c64 = os.environ.get("C64U_IP")
     if not c64:
         raise RuntimeError("C64U_IP is not set (see `bot config`)")
-    prg = patch(PRG.read_bytes(), own_address(c64))
+    prg = patch(PRG.read_bytes(), own_address(c64),
+                os.environ.get("STYLE", ""))
     secret = password()
     try:
         with ftplib.FTP(c64, timeout=10) as ftp:
@@ -74,6 +77,8 @@ def launch() -> None:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        os.environ["STYLE"] = sys.argv[1]
     try:
         launch()
     except (RuntimeError, OSError, ftplib.Error) as e:

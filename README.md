@@ -27,6 +27,18 @@ It asks for the C64's address and password, then uploads the program, starts it
 and connects. Nothing is typed on the C64. After this it starts when you log in
 to the mini PC's desktop. If the C64 was off at the time: `bot launch`.
 
+## Makeover: facey77
+
+Code rains down the screen. When it speaks, the face surfaces out of the rain,
+half shows while it listens, and sinks back when it is done.
+
+![facey77: the face surfacing from falling code](docs/facey77.gif)
+
+*Rendered on a PC from the C64 drawing code.*
+
+Press `7` while it starts (or `4` for the classic face), press `m` any time to
+swap, run `bot launch facey77`, or set `STYLE=facey77` in the settings.
+
 ## No API key: type to talk
 
 ```sh
@@ -67,7 +79,8 @@ describes who it is (used when there is an API key). `bot restart`, then press
 |---|---|
 | space | start and stop talking |
 | p | next character |
-| c | colour theme: moods, green, amber, white |
+| c | colour theme: moods, green, amber, white (facey77: rain colour) |
+| m | makeover: facey64 or facey77 |
 | f | try the effects |
 | s | SID sounds on or off |
 | + / - | voice volume (from the next sentence) |
@@ -81,7 +94,8 @@ After three quiet minutes it dozes off.
 
 `~/.facey64/config`, one `NAME=value` a line: `PERSONA` (tenant,
 monty), `PIPER_MODEL`, `PITCH`, `LOCATION`, `MIC`, `WHISPER_MODEL`,
-`TENANT_MODEL`, `WEB=0`, `AUTOLAUNCH=0`, `C64U_IP`. Add `_NAME` to a voice setting
+`TENANT_MODEL`, `WEB=0`, `AUTOLAUNCH=0`, `C64U_IP`,
+`STYLE`. Add `_NAME` to a voice setting
 for one character only, such as `PITCH_MONTY=1.12`.
 
 ## Things to say

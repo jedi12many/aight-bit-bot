@@ -25,7 +25,7 @@ case "${1:-help}" in
     logs)    tail -n 50 -F "$HOME/.facey64/server.log" ;;
     run)     systemctl --user stop $unit 2>/dev/null || true     # in this terminal, to type at it
              exec "$repo/.venv/bin/python" "$repo/server/serve.py" ;;
-    launch)  exec "$repo/.venv/bin/python" "$repo/server/launch.py" ;;
+    launch)  exec "$repo/.venv/bin/python" "$repo/server/launch.py" "${@:2}" ;;
     config)  "${EDITOR:-nano}" "$HOME/.facey64/config" ;;
     new)     need_name "${2:-}"; mkdir -p "$data/characters"
              [[ -f "$data/characters/$2.txt" ]] || cat > "$data/characters/$2.txt" <<TEMPLATE
@@ -49,5 +49,5 @@ TEMPLATE
     update)  git -C "$repo" pull --ff-only
              "$repo/install.sh"
              desktop_env; systemctl --user restart $unit ;;
-    *)       echo "usage: bot start|stop|restart|status|logs|run|launch|config|new NAME|edit NAME|voice NAME|update" ;;
+    *)       echo "usage: bot start|stop|restart|status|logs|run|launch [facey77]|config|new NAME|edit NAME|voice NAME|update" ;;
 esac

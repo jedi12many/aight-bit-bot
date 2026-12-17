@@ -56,6 +56,7 @@ if [[ ! -f "$data/config" ]]; then
 # facey64 settings. After changing: bot restart
 C64U_IP=${ip:-10.0.0.89}
 PERSONA=monty
+# STYLE=facey77
 PIPER_MODEL=$data/voices/$voice.onnx
 PITCH_MONTY=1.12
 # PITCH_TENANT=0.9

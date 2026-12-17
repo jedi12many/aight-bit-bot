@@ -14,7 +14,9 @@ enum { NEUTRAL, HAPPY, SAD, ANNOYED, SURPRISED, THINKING, MOODS };
 static const uint8_t mood_colour[MOODS] = { 3, 13, 14, 10, 1, 7 };
 static uint8_t tint;            /* a theme's single colour, 0 for mood colours */
 
-#define SHADE(mood) (tint ? tint : mood_colour[mood])
+static const uint8_t *palette = mood_colour;
+
+#define SHADE(mood) (tint ? tint : palette[mood])
 
 enum { FX_NONE, FX_FIREWORKS, FX_HEARTS, FX_SPARKLE, FX_GLITCH, FX_SLEEP, FXS };
 
