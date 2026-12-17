@@ -23,7 +23,7 @@ MODEL = os.environ.get("TENANT_MODEL", "claude-haiku-5-5")
 KEEP = 20                               # messages of history
 WEB = os.environ.get("WEB", "1") != "0"     # WEB=0 turns searching off
 SHOW = re.compile(r"SHOW:\s*(\S*)")
-PLAY = re.compile(r"PLAY:\s*(\S*)")
+PLAY = re.compile(r"PLAY:[ \t]*([^\n]*)")   # the whole line: paths hold spaces
 # "add this to my favourites", "I love this one"
 LIKE = re.compile(
     r"\b(?:add|save|put|keep)\b.*\bfavou?rites?\b|\bfavou?rite (?:this|that)\b|"
@@ -95,8 +95,10 @@ def open_page(url: str) -> None:
 def spoken(piece: str, found: set, plays: list | None = None) -> str:
     """Act on SHOW: and PLAY: lines and take them out of what is said."""
     for path in PLAY.findall(piece):
-        if plays is not None and path in music.known():
-            plays.append(path)          # the server plays it once he has spoken
+        path = path.strip().strip("`'\" ")
+        tunes = {t.lower(): t for t in music.known()}
+        if plays is not None and path.lower() in tunes:
+            plays.append(tunes[path.lower()])   # played once he has spoken
         else:
             print(f"not playing a tune that is not in the list: {path}")
     piece = PLAY.sub("", piece)
@@ -201,7 +203,8 @@ class Brain:
                     piece = event["delta"].get("text", "")
                     answer += piece
                     pending += piece
-                    while match := SENTENCE_END.search(pending):
+                    while (match := SENTENCE_END.search(pending)) and not (
+                            "PLAY:" in pending and "\n" not in pending[pending.index("PLAY:"):]):
                         sentence = pending[:match.start()]
                         pending = pending[match.end():]
                         if words := spoken(sentence, found, self.plays):
