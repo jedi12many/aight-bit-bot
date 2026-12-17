@@ -67,9 +67,15 @@ LOCATION=$place
 # TENANT_MODEL=claude-haiku-5-5
 # WEB=0
 # SID_ROOT=/USB0/HVSC      where your .sid files are on the Ultimate (then: bot sids)
-# MUSIC_MINUTES=5
-# seconds to wait after he finishes speaking before the tune starts; raise it
-# if the tune cuts in on him
+# facey (the default) plays tunes inside his own face; ultimate uses the
+# Ultimate's player, which takes over the machine for a while
+#MUSIC_MODE=facey
+# how much of a tune to play, in seconds
+#MUSIC_SECONDS=180
+# only with MUSIC_MODE=ultimate: how long before facey returns (minutes), and
+# seconds to wait after he finishes speaking before the tune starts (raise it
+# if the tune cuts in on him)
+#MUSIC_MINUTES=5
 #MUSIC_DELAY=3
 # AUTOLAUNCH=0
 CONF

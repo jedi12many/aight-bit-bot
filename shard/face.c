@@ -31,6 +31,17 @@ static uint8_t *screen_to = (uint8_t *)0x0400, *colour_to = (uint8_t *)0xd800;
 #define THEMES 4
 #define NOTES 6
 
+/* music.s plays one frame of SID registers per interrupt, from the REU */
+extern volatile uint8_t music_on;
+extern uint8_t music_skip, music_pos[3];
+extern uint16_t music_left;
+void music_start(void);
+void music_stop(void);
+#define MUSIC_BASE 0x100000UL       /* above the two speech buffers */
+#define MUSIC_BANKS 32              /* 2 MB of REU holds it all */
+#define MUSIC_MAX 20000u            /* frames, 25 bytes each */
+#define PAL (*(volatile uint8_t *)0x02a6)
+
 /* found by these four bytes and filled in with the server's address */
 static uint8_t server_patch[21] = { 0xde, 0x64, 0xc0, 0x9f };    /* + style */
 
@@ -66,6 +77,8 @@ static uint8_t volume = UA_VOLUME_MAX;
 static uint16_t idle;
 static uint8_t style;               /* 0: facey64, 1: facey77 */
 static uint8_t waiting, linger, rain_ticks, fade_ticks, drawn;
+static uint8_t music_was;
+static uint16_t reu_banks;
 
 static int check(const char *step, uint8_t err)
 {
@@ -79,6 +92,8 @@ static int check(const char *step, uint8_t err)
 
 static void set_hum(uint8_t on)
 {
+    if (music_on)
+        return;
     SIDREG[0] = 0x80;                  /* low note */
     SIDREG[1] = 0x03;
     SIDREG[5] = 0x99;                  /* slow attack and decay */
@@ -105,7 +120,7 @@ static void sing(void)
 
 static void sting(uint8_t id)
 {
-    if (!sound)
+    if (!sound || music_on)
         return;
     sting_id = id;
     SIDREG[7] = 0;
@@ -175,11 +190,17 @@ static void play(void)
 }
 
 /* called constantly; does its work once per elapsed jiffy (1/60 s) */
+static void status(const char *text);
+
 static void animate(void)
 {
     uint8_t now = JIFFY;
     uint8_t open;
 
+    if (music_was && !music_on) {       /* the tune ended, or a key stopped it */
+        music_was = 0;
+        status("");
+    }
     while (last != now) {
         ++last;
         ++age;
@@ -192,7 +213,7 @@ static void animate(void)
                 stop_fx();
         }
 
-        if (!talking && !listening && !asleep && ++idle == SLEEP_AFTER) {
+        if (!talking && !listening && !asleep && !music_on && ++idle == SLEEP_AFTER) {
             asleep = 1;
             draw_eyes(mood, look, 1);
             start_fx(FX_SLEEP);
@@ -284,7 +305,8 @@ static void talk(void)
         talking = 0;
         stop_fx();
         note = NOTES;
-        SIDREG[11] = 0;
+        if (!music_on)
+            SIDREG[11] = 0;
         if (hum)
             set_hum(0);
         mood = SURPRISED;
@@ -335,6 +357,10 @@ static void set_style(uint8_t which)
 static int command(char key)
 {
     stir();
+    if (music_on && key != ' ' && key != '+' && key != '-') {
+        music_stop();               /* any other key ends the music */
+        return 1;
+    }
     if (key == 'q')
         return 0;
     if (key == ' ')
@@ -346,7 +372,8 @@ static int command(char key)
     if (key == 's') {
         sound = !sound;
         note = NOTES;
-        SIDREG[11] = 0;
+        if (!music_on)
+            SIDREG[11] = 0;
         status(sound ? "sounds on" : "sounds off");
     }
     if (key == 'm')
@@ -397,6 +424,17 @@ static int receive(uint32_t want, uint16_t *got)
     return 1;
 }
 
+/* the SDK sets the REU registers one by one, so keep the music interrupt out */
+static uint8_t stash(uint32_t at, uint16_t len)
+{
+    uint8_t err;
+
+    __asm__("sei");
+    err = ultimate_reu_stash((uint16_t)buf, at, len);
+    __asm__("cli");
+    return err;
+}
+
 static int receive_into(uint8_t *dst, uint16_t len)
 {
     uint16_t done = 0, got;
@@ -423,13 +461,62 @@ static int discard(uint32_t len)
     return 1;
 }
 
+/* "AM", frames (2), tune rate in hz (1), then 25 register values per frame */
+static int receive_music(void)
+{
+    static uint8_t info[3];
+    uint16_t count, got;
+    uint32_t total, done = 0;
+
+    if (!receive_into(info, sizeof(info)))
+        return 0;
+    count = info[0] | ((uint16_t)info[1] << 8);
+    total = (uint32_t)count * 25;
+    music_stop();                   /* never write over what is being played */
+    if (listening || !count || count > MUSIC_MAX || reu_banks < MUSIC_BANKS) {
+        if (!listening)
+            status("no room for that tune");
+        return discard(total);
+    }
+    stir();
+    while (done < total) {
+        if (!receive(total - done, &got))
+            return 0;
+        if (!check("reu", stash(MUSIC_BASE + done, got)))
+            return 0;
+        done += got;
+    }
+    while (talking) {               /* let him finish what he was saying */
+        animate();
+        if (kbhit() && !command(cgetc()))
+            return 0;
+    }
+    if (listening)
+        return 1;
+    note = NOTES;                   /* facey's own sid sounds stop here */
+    music_pos[0] = MUSIC_BASE & 0xff;
+    music_pos[1] = (MUSIC_BASE >> 8) & 0xff;
+    music_pos[2] = (MUSIC_BASE >> 16) & 0xff;
+    music_left = count;
+    /* a 50 hz tune on a 60 hz machine: let every sixth interrupt go by */
+    music_skip = (!PAL && info[2] <= 50) ? 6 : 0;
+    music_start();
+    music_was = 1;
+    status("music: any key stops it");
+    return 1;
+}
+
 static int receive_message(void)
 {
     uint16_t got, rate, count;
     uint32_t length, base, done = 0;
     uint8_t next, more;
 
-    if (!receive_into(header, sizeof(header)))
+    if (!receive_into(header, 2))
+        return 0;
+    if (header[0] == 0x41 && header[1] == 0x4d)     /* ascii "AM" */
+        return receive_music();
+    if (!receive_into(header + 2, sizeof(header) - 2))
         return 0;
     count = header[9] | ((uint16_t)header[10] << 8);
     if (header[0] != 0x41 || header[1] != 0x46 ||   /* ascii "AF" */
@@ -470,7 +557,7 @@ static int receive_message(void)
     while (done < length) {
         if (!receive(length - done, &got))
             return 0;
-        if (!check("reu", ultimate_reu_stash((uint16_t)buf, base + done, got)))
+        if (!check("reu", stash(base + done, got)))
             return 0;
         done += got;
     }
@@ -557,6 +644,7 @@ int main(void)
         printf("check command interface, reu and\nultimate audio in the f2 menu\n");
         return 1;
     }
+    reu_banks = ultimate_reu_size();
     if (server_patch[4]) {
         memcpy(host, server_patch + 4, sizeof(host) - 1);
         printf("server %s\n", host);
@@ -577,6 +665,7 @@ int main(void)
     while (receive_message())
         ;
 
+    music_stop();
     ultimate_audio_stop(0);
     set_hum(0);
     SIDREG[11] = 0;

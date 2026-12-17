@@ -100,16 +100,30 @@ for one character only, such as `PITCH_MONTY=1.12`.
 
 ## SID music
 
-Monty can pick a tune and play it on the Ultimate's own SID player. Once, tell it
-where your `.sid` files are (`SID_ROOT=/USB0/HVSC` in `bot config`; the smaller the
-folder, the faster the scan), then `bot sids`. After that:
+Monty can pick a tune from your collection and play it while the face keeps running.
+Once, tell it where your `.sid` files are (`SID_ROOT=/USB0/HVSC` in `bot config`; the
+smaller the folder, the faster the scan), then `bot sids`. After that:
 
 - "Play something spooky", "Play some Rob Hubbard": he picks one from your collection.
 - "Add this to my favourites": saved; he leans towards them when choosing.
+- Any key on the C64 stops the music (space still talks to him, and he can talk over it).
 
-While a tune plays the Ultimate's player owns the screen, so facey is away. He comes
-back after `MUSIC_MINUTES` (default 5), or at once with `bot launch` or `/stop`.
-If a tune cuts in while he is still talking, raise `MUSIC_DELAY` (seconds, default 3) in `bot config`.
+How it works: the server fetches the tune from the Ultimate and runs it in a small
+6502 emulator, writing down the SID registers for every frame. Facey receives those
+frames into the REU (about 25 bytes a frame, 220 KB for three minutes) and copies one
+frame into the chip each interrupt. No tune code ever runs on the C64, so tunes cannot
+clash with facey's memory, and the hook that plays the frames is only in place while
+music plays. His speech uses Ultimate Audio, not the SID, so he can talk during a tune.
+
+Needs at least 2 MB of REU. Not every tune can be played this way: RSID files, tunes for
+two SID chips, tunes that run faster than the screen (multi-speed) and ones that wait on
+the raster are refused, and Monty says so. Tunes that play samples through the volume
+register will sound wrong. `MUSIC_SECONDS` (default 180) is how much of a tune plays,
+with a fade at the end.
+
+To use the Ultimate's own player instead, which takes over the machine (facey comes back
+after `MUSIC_MINUTES`, default 5, or at once with `bot launch`), set `MUSIC_MODE=ultimate`
+in `bot config`. If a tune then cuts in while he is still talking, raise `MUSIC_DELAY`.
 
 ## Things to say
 

@@ -3,16 +3,26 @@
 
 usage: music.py scan      list the .sid files on the Ultimate (once, or after adding more)
 
-Playing a tune uses the Ultimate's own SID player, which replaces facey while the
-music plays; facey is started again afterwards. Settings: SID_ROOT (folder to
-scan, such as /USB0/HVSC; the smaller, the faster), MUSIC_MINUTES (how long
-before facey returns, default 5).
+Two ways to play a tune (MUSIC_MODE):
+
+  facey      the default. The tune is run here, in an emulator, and facey is sent
+             the SID registers frame by frame; facey keeps its face and plays them
+             from the REU. Nothing of the tune ever runs on the C64.
+  ultimate   the Ultimate's own SID player, which replaces facey while the music
+             plays; facey is started again after MUSIC_MINUTES (default 5).
+
+Other settings: SID_ROOT (folder to scan, such as /USB0/HVSC; the smaller, the
+faster), MUSIC_SECONDS (how much of a tune to play, default 180).
 """
+import concurrent.futures
+import hashlib
+import io
 import json
 import ftplib
 import os
 import random
 import re
+import struct
 import sys
 import time
 import urllib.parse
@@ -25,6 +35,9 @@ INDEX = HOME / "sids.txt"               # one path a line
 FAVOURITES = HOME / "favourites.txt"    # one path a line
 MAX_FILES, MAX_DEPTH, MAX_SECONDS = 40000, 8, 600
 NOW = ""                                # what is playing, as a path
+PROBLEM = ""                            # why the last tune could not be played
+CACHE = HOME / "rendered"
+_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
 UNIX = re.compile(r"^([dl-])\S+\s+\d+\s+\S+\s+\S+\s+\d+\s+\S+\s+\d+\s+\S+\s+(.+)$")
 DOS = re.compile(r"^\S+\s+\S+\s+(<DIR>|\d+)\s+(.+)$")
@@ -81,6 +94,53 @@ def build_index() -> int:
     INDEX.parent.mkdir(mode=0o700, exist_ok=True)
     INDEX.write_text("\n".join(paths) + "\n", encoding="utf-8")
     return len(paths)
+
+
+def fetch(path: str) -> bytes:
+    """The .sid file, from the Ultimate over FTP."""
+    import launch
+    c64 = os.environ.get("C64U_IP")
+    if not c64:
+        raise RuntimeError("C64U_IP is not set (see `bot config`)")
+    data = io.BytesIO()
+    try:
+        with ftplib.FTP(c64, timeout=20) as ftp:
+            ftp.login("anonymous", launch.password())
+            ftp.retrbinary(f"RETR {path}", data.write)
+    except (ftplib.Error, OSError) as e:
+        raise RuntimeError(f"could not read {path} from {c64}: {e}") from e
+    return data.getvalue()
+
+
+def message(path: str) -> bytes:
+    """What facey is sent: "AM", frames (2), the tune's rate in hz (1), then the
+    25 SID registers for each frame."""
+    import sidrender
+    seconds = float(os.environ.get("MUSIC_SECONDS", "180"))
+    data = fetch(path)
+    key = hashlib.sha1(data + str(seconds).encode()).hexdigest()
+    cached = CACHE / f"{key}.bin"
+    try:
+        return cached.read_bytes()
+    except OSError:
+        pass
+    try:
+        rate, regs = sidrender.render(data, seconds)
+    except sidrender.Unsupported as e:
+        raise RuntimeError(f"{title(path)} can't be played this way: {e}") from e
+    out = b"AM" + struct.pack("<HB", len(regs) // 25, rate) + regs
+    try:
+        CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        cached.write_bytes(out)
+        for old in sorted(CACHE.glob("*.bin"), key=os.path.getmtime)[:-60]:
+            old.unlink()                # keep the newest sixty
+    except OSError:
+        pass                            # a cache is only a convenience
+    return out
+
+
+def message_later(path: str) -> concurrent.futures.Future:
+    return _pool.submit(message, path)
 
 
 def known() -> set:

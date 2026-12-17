@@ -5,7 +5,7 @@ LIB  := $(SDK)/bindings/cc65/build/ultimate.lib
 
 all: play.prg face.prg
 
-face.prg: face_draw.h matrix.h compose.s
+face.prg: face_draw.h matrix.h compose.s music.s
 
 %.prg: %.c $(LIB)
 	$(CL65) -t c64 -Osir -I $(SDK)/include -o $@ $(filter %.c %.s,$^) $(LIB)

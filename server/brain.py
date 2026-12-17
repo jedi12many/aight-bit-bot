@@ -157,6 +157,10 @@ class Brain:
         tunes = music.known()
         if tunes:
             body["system"] += music.prompt(text, tunes)
+            if music.PROBLEM:
+                body["system"] += (f"\nThe tune you chose last could not be played: "
+                                   f"{music.PROBLEM}. Say so in a few words and offer another.")
+                music.PROBLEM = ""
             if music.NOW and LIKE.search(text):
                 if music.add_favourite(music.NOW):
                     body["system"] += (f"\nJust now the speaker saved {music.NOW} to"

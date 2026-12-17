@@ -14,6 +14,7 @@ start with a mood, and audio files, are still performed exactly as typed.
 
 Message: see protocol.md. Trusted LAN only: there is no authentication.
 """
+import concurrent.futures
 import os
 import re
 import select
@@ -191,6 +192,7 @@ def main() -> None:
                 print(f"could not start the c64: {e}")
 
         timers: list = []
+        music_mode = os.environ.get("MUSIC_MODE", "facey")
 
         def cancel_timers() -> None:
             for t in timers:
@@ -216,6 +218,29 @@ def main() -> None:
             t.daemon = True
             timers.append(t)
             t.start()
+
+        def send_tune(path: str) -> None:
+            """Prepare a tune and send it; facey starts it once he has finished
+            speaking, and keeps running while it plays."""
+            try:
+                started = time.monotonic()
+                data = music.message_later(path).result(timeout=300)
+            except (RuntimeError, OSError, concurrent.futures.TimeoutError) as e:
+                print(f"error: {e}")
+                music.PROBLEM = str(e)
+                return
+            if not client:
+                print("no c64 connected")
+                return
+            try:
+                client.sendall(data)
+            except OSError:
+                print("c64 went away")
+                drop()
+                return
+            music.NOW = path
+            print(f"sent {music.title(path)}: {len(data) // 1024} kb, "
+                  f"ready in {time.monotonic() - started:.1f}s")
 
         def drop():
             nonlocal client
@@ -250,10 +275,12 @@ def main() -> None:
                     if not more:
                         print(f"first audio after {time.monotonic() - start:.1f}s")
                     more = True
-                if brain and brain.plays:
+                if brain and brain.plays and music_mode == "ultimate":
                     # the c64 takes a little longer over speech than the sums say, so pad it
                     music_later(brain.plays[-1], seconds * 1.15 + float(
                         os.environ.get("MUSIC_DELAY", "3")))
+                elif brain and brain.plays:
+                    send_tune(brain.plays[-1])
             except (RuntimeError, OSError, subprocess.CalledProcessError) as e:
                 print(f"error: {e}")
                 if heard:
