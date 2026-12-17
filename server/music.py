@@ -8,6 +8,7 @@ music plays; facey is started again afterwards. Settings: SID_ROOT (folder to
 scan, such as /USB0/HVSC; the smaller, the faster), MUSIC_MINUTES (how long
 before facey returns, default 5).
 """
+import json
 import ftplib
 import os
 import random
@@ -151,9 +152,17 @@ def play(path: str) -> None:
         f"http://{c64}/v1/runners:sidplay?file={urllib.parse.quote(path, safe='/')}",
         method="PUT", headers={"X-Password": secret} if secret else {})
     try:
-        urllib.request.urlopen(request, timeout=10).close()
+        with urllib.request.urlopen(request, timeout=10) as reply:
+            body = reply.read().decode("utf-8", "replace")
     except OSError as e:
         raise RuntimeError(f"could not play {path} on {c64}: {e}") from e
+    print(f"ultimate said: {body.strip()[:200] or 'ok'}")
+    try:                                # a 200 can still carry errors
+        errors = json.loads(body).get("errors") or []
+    except (ValueError, AttributeError):
+        errors = []
+    if errors:
+        raise RuntimeError(f"the ultimate refused {path}: {'; '.join(map(str, errors))}")
     global NOW
     NOW = path
 
