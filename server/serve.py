@@ -219,13 +219,13 @@ def main() -> None:
             timers.append(t)
             t.start()
 
-        def send_tune(path: str) -> None:
+        def send_tune(path: str, job=None) -> None:
             """Prepare a tune and send it; facey starts it once he has finished
             speaking, and keeps running while it plays."""
             try:
                 started = time.monotonic()
-                data = music.message_later(path).result(timeout=300)
-            except (RuntimeError, OSError, concurrent.futures.TimeoutError) as e:
+                data = (job or music.message_later(path)).result(timeout=300)
+            except Exception as e:      # whatever went wrong, the face carries on
                 print(f"error: {e}")
                 music.PROBLEM = str(e)
                 return
@@ -266,12 +266,15 @@ def main() -> None:
             try:
                 more = False
                 seconds = 0.0
+                job = None
                 for mood, fx, pcm in perform(line, brain, heard):
                     seconds += min(len(pcm), MAX_BYTES) / RATE
                     # a key from the c64 means the listener is cutting in
                     if client and select.select([client], [], [], 0)[0]:
                         break
                     send(mood, pcm if more else LEAD + pcm, more, fx)
+                    if brain and brain.plays and not job and music_mode != "ultimate":
+                        job = music.message_later(brain.plays[-1])  # while he talks
                     if not more:
                         print(f"first audio after {time.monotonic() - start:.1f}s")
                     more = True
@@ -280,7 +283,7 @@ def main() -> None:
                     music_later(brain.plays[-1], seconds * 1.15 + float(
                         os.environ.get("MUSIC_DELAY", "3")))
                 elif brain and brain.plays:
-                    send_tune(brain.plays[-1])
+                    send_tune(brain.plays[-1], job)
             except (RuntimeError, OSError, subprocess.CalledProcessError) as e:
                 print(f"error: {e}")
                 if heard:

@@ -23,7 +23,8 @@ MODEL = os.environ.get("TENANT_MODEL", "claude-haiku-5-5")
 KEEP = 20                               # messages of history
 WEB = os.environ.get("WEB", "1") != "0"     # WEB=0 turns searching off
 SHOW = re.compile(r"SHOW:\s*(\S*)")
-PLAY = re.compile(r"PLAY:[ \t]*([^\n]*)")   # the whole line: paths hold spaces
+PLAY = re.compile(r"PLAY:[ \t]*([^\n]*)")
+PLAY_LINE = re.compile(r"PLAY:[^\n]*\n")   # the whole line: paths hold spaces
 # "add this to my favourites", "I love this one"
 LIKE = re.compile(
     r"\b(?:add|save|put|keep)\b.*\bfavou?rites?\b|\bfavou?rite (?:this|that)\b|"
@@ -207,6 +208,9 @@ class Brain:
                     piece = event["delta"].get("text", "")
                     answer += piece
                     pending += piece
+                    while line := PLAY_LINE.search(pending):
+                        spoken(line[0], found, self.plays)      # a path may hold ". "
+                        pending = pending[:line.start()] + pending[line.end():]
                     while (match := SENTENCE_END.search(pending)) and not (
                             "PLAY:" in pending and "\n" not in pending[pending.index("PLAY:"):]):
                         sentence = pending[:match.start()]

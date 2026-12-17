@@ -502,7 +502,7 @@ static int receive_music(void)
     music_skip = (!PAL && info[2] <= 50) ? 6 : 0;
     music_start();
     music_was = 1;
-    status("music: any key stops it");
+    status("space talks, other keys stop music");
     return 1;
 }
 

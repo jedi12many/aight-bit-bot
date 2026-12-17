@@ -128,6 +128,8 @@ def message(path: str) -> bytes:
         rate, regs = sidrender.render(data, seconds)
     except sidrender.Unsupported as e:
         raise RuntimeError(f"{title(path)} can't be played this way: {e}") from e
+    except Exception as e:              # a tune that trips the emulator
+        raise RuntimeError(f"{title(path)} could not be prepared: {e!r}") from e
     out = b"AM" + struct.pack("<HB", len(regs) // 25, rate) + regs
     try:
         CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -188,13 +190,17 @@ def prompt(text: str, tunes: set) -> str:
     for p in chosen:
         if p in tunes and p not in seen:
             seen.append(p)
-    out = ("\nYou can play C64 music on the machine. To play a tune, end your reply"
-           " with a new line reading PLAY: followed by one path copied exactly from"
-           " the list below. Pick one that fits the mood or request, and say its"
-           " name and composer in a few words. Never read paths aloud and only say"
-           " you are playing something if you include the line. The music takes"
-           " over the screen for a few minutes. The speaker's favourites are marked"
-           " with *.\n")
+    if os.environ.get("MUSIC_MODE", "facey") == "ultimate":
+        where = "The music takes over the screen for a few minutes."
+    else:
+        where = ("Your face stays on the screen and the tune starts when you have"
+                 " finished speaking; a new PLAY line replaces whatever is playing.")
+    out = ("\nYou can play C64 music on the machine. To play a tune, begin your reply"
+           " with a line reading PLAY: followed by one path copied exactly from the"
+           " list below, then speak as usual. Pick one that fits the mood or request,"
+           " and say its name and composer in a few words. Never read paths aloud and"
+           " only say you are playing something if you include the line. " + where +
+           " The speaker's favourites are marked with *.\n")
     if NOW:
         out += f"Playing now: {NOW}\n"
     fav = set(favourites())
