@@ -30,6 +30,23 @@ static const uint8_t brows[MOODS][6] = {
     { 4, 3, 3, 3, 4, 4 }
 };
 
+#ifdef __CC65__
+/* fill.s does the work: set the six numbers, then call it */
+uint8_t f_x, f_y, f_w, f_h, f_code, f_col;
+void fill_go(void);
+
+static void fill(uint8_t x, uint8_t y, uint8_t w, uint8_t h,
+                 uint8_t code, uint8_t colour)
+{
+    f_x = x;
+    f_y = y;
+    f_w = w;
+    f_h = h;
+    f_code = code;
+    f_col = colour;
+    fill_go();
+}
+#else
 static void fill(uint8_t x, uint8_t y, uint8_t w, uint8_t h,
                  uint8_t code, uint8_t colour)
 {
@@ -42,6 +59,7 @@ static void fill(uint8_t x, uint8_t y, uint8_t w, uint8_t h,
             COLOUR[at + i] = colour;
         }
 }
+#endif
 
 #define BLOCK(x, y, w, h, c) fill(x, y, w, h, 160, c)
 #define CLEAR(x, y, w, h)    fill(x, y, w, h, 32, 0)

@@ -14,7 +14,7 @@
 #include <ultimate.h>
 
 /* face_draw.h draws here: the screen, or facey77's hidden copy */
-static uint8_t *screen_to = (uint8_t *)0x0400, *colour_to = (uint8_t *)0xd800;
+uint8_t *screen_to = (uint8_t *)0x0400, *colour_to = (uint8_t *)0xd800;   /* fill.s reads these */
 #define SCREEN screen_to
 #define COLOUR colour_to
 #include "face_draw.h"
@@ -33,7 +33,7 @@ static uint8_t *screen_to = (uint8_t *)0x0400, *colour_to = (uint8_t *)0xd800;
 
 /* music.s plays one frame of SID registers per interrupt, from the REU */
 extern volatile uint8_t music_on;
-extern uint8_t music_skip, music_duck, music_pos[3];
+extern uint8_t music_skip, music_duck, music_pos[3], music_frame[25];
 extern uint16_t music_left;
 void music_start(void);
 void music_stop(void);
@@ -154,6 +154,8 @@ static void stop_fx(void)
 
 static void start_fx(uint8_t which)
 {
+    if (music_on)
+        return;                     /* the margins belong to the music */
     stop_fx();
     if (which >= FXS)
         return;
@@ -174,10 +176,19 @@ static void stir(void)
     }
 }
 
+/* dance.h's windows onto the machine */
+#define dance_border(c) bordercolor(c)
+#define dance_border_rest() bordercolor(style ? 0 : border[theme])
+#define XSCROLL (*(volatile uint8_t *)0xd016)
+#define dance_shake(n) (XSCROLL = (XSCROLL & 0xf8) | (n))
+#include "dance.h"
+
 static void play(void)
 {
     if (voice.length == 0)
         return;
+    if (music_on)
+        dance_mode(0);              /* the face, to talk with */
     if (hum)
         set_hum(0);
     if (check("configure", ultimate_audio_configure(&voice)) &&
@@ -191,6 +202,7 @@ static void play(void)
 
 /* called constantly; does its work once per elapsed jiffy (1/60 s) */
 static void status(const char *text);
+static void apply_theme(void);
 
 static void animate(void)
 {
@@ -199,12 +211,16 @@ static void animate(void)
 
     if (music_was && !music_on) {       /* the tune ended, or a key stopped it */
         music_was = 0;
+        dance_end();
+        apply_theme();
         status("");
     }
     while (last != now) {
         ++last;
         ++age;
         sing();
+        if (music_on)
+            dance_step();
 
         if (fx && ++fx_ticks == 6) {
             fx_ticks = 0;
@@ -239,7 +255,7 @@ static void animate(void)
             ++rain_ticks;
             /* the face surfaces to speak, half shows while it listens */
             if (++fade_ticks >= 2) {
-                uint8_t want = talking || linger ? 16 : listening || waiting ? 7 : 0;
+                uint8_t want = talking || linger || music_on ? 16 : listening || waiting ? 7 : 0;
 
                 fade_ticks = 0;
                 if (reveal < want)
@@ -305,7 +321,9 @@ static void talk(void)
         talking = 0;
         stop_fx();
         note = NOTES;
-        if (!music_on)
+        if (music_on)
+            dance_mode(0);
+        else
             SIDREG[11] = 0;
         if (hum)
             set_hum(0);
@@ -359,7 +377,7 @@ static void set_style(uint8_t which)
 static int command(char key)
 {
     stir();
-    if (music_on && key != ' ' && key != '+' && key != '-') {
+    if (music_on && key != ' ' && key != '+' && key != '-' && key != 'v') {
         music_stop();               /* any other key ends the music */
         return 1;
     }
@@ -378,8 +396,13 @@ static int command(char key)
             SIDREG[11] = 0;
         status(sound ? "sounds on" : "sounds off");
     }
-    if (key == 'm')
+    if (key == 'v' && music_on)
+        dance_mode(!d_mode);        /* the face, or rings */
+    if (key == 'm') {
         set_style(!style);
+        if (music_on)
+            dance_begin(style);
+    }
     if (key == 'c') {
         theme = (theme + 1) % THEMES;
         apply_theme();
@@ -504,7 +527,10 @@ static int receive_music(void)
     music_skip = (!PAL && info[2] <= 50) ? 6 : 0;
     music_start();
     music_was = 1;
-    status("space talks, other keys stop music");
+    dance_begin(style);
+    mood = HAPPY;
+    draw_face();
+    status("space talks, v looks, other keys stop");
     return 1;
 }
 
@@ -552,6 +578,8 @@ static int receive_message(void)
             status("");
         }
         mood = THINKING;
+        if (music_on)
+            dance_mode(0);
         draw_face();
     }
 

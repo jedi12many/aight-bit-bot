@@ -29,8 +29,8 @@ Sent after the speech of a reply, to play a tune while the face keeps running.
 
 The C64 stores the frames in the REU at `$100000` (2 MB of REU is needed), waits until
 the speech has finished, then copies one frame into the SID on each interrupt. A 50 Hz
-tune on a 60 Hz machine skips every sixth interrupt. Any key other than space, `+` and
-`-` stops it. The server makes the frames by running the tune in an emulator
+tune on a 60 Hz machine skips every sixth interrupt. Any key other than space, `+`, `-` and
+`v` stops it (`v` swaps the dance look). The server makes the frames by running the tune in an emulator
 (`server/sidrender.py`).
 
 `AX` (two bytes, no body) stops the music.

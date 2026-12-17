@@ -11,10 +11,12 @@
 ;                60 Hz machine)
 ;   _music_on    non-zero while a tune plays
 ;   _music_duck  loudest volume allowed, 0-15 (0 while he listens to you)
+;   _music_frame the 25 registers being played, for the face to dance to
 ; void _music_start(void);  void _music_stop(void);
 
         .export _music_start, _music_stop
         .export _music_pos, _music_left, _music_skip, _music_on, _music_duck
+        .export _music_frame
 
 FRAME   = 25                    ; SID registers $d400-$d418
 SID     = $d400
@@ -35,7 +37,8 @@ _music_skip:    .res 1
 _music_duck:    .res 1
 level:          .res 1
 count:          .res 1
-frame:          .res FRAME
+frame:
+_music_frame:  .res FRAME
 
         .code
 

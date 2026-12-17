@@ -83,6 +83,7 @@ describes who it is (used when there is an API key). `bot restart`, then press
 | m | makeover: facey64 or facey77 |
 | f | try the effects |
 | s | SID sounds on or off |
+| v | while music plays: swap the face for rings that pulse with it, and back |
 | + / - | voice volume (from the next sentence) |
 | h | quiet hum, to keep sleepy speakers awake |
 | r | replay |
@@ -106,9 +107,17 @@ smaller the folder, the faster the scan), then `bot sids`. After that:
 
 - "Play something spooky", "Play some Rob Hubbard": he picks one from your collection.
 - "Add this to my favourites": saved; he leans towards them when choosing.
-- "Stop the music": he stops it. Any key on the C64 other than space, `+` and `-` does too.
+- "Stop the music": he stops it. Any key on the C64 other than space, `+`, `-` and `v` does too.
 - Space talks to him as usual. The music goes quiet while you hold the floor, so the
   microphone hears you rather than the speaker, and comes back when you finish.
+
+While a tune plays the screen dances to it. Each of the three voices gets an equaliser
+tower in the margins, the melody sweeps across the top in colours that follow the pitch,
+the border flashes and the screen jolts on drums and bass, and Monty's mouth and eyes
+follow the music. Press `v` for the other look: the face steps aside and rings pulse out
+from the middle with the beat. The dance is drawn from the same register frames that
+drive the SID, and it is cheap (about 40% of one frame's CPU time), so the music never
+waits on it.
 
 How it works: the server fetches the tune from the Ultimate and runs it in a small
 6502 emulator, writing down the SID registers for every frame. Facey receives those
