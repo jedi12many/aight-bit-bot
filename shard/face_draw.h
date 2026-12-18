@@ -34,6 +34,7 @@ static const uint8_t brows[MOODS][6] = {
 /* fill.s does the work: set the six numbers, then call it */
 uint8_t f_x, f_y, f_w, f_h, f_code, f_col;
 void fill_go(void);
+void cell_go(void);
 
 static void fill(uint8_t x, uint8_t y, uint8_t w, uint8_t h,
                  uint8_t code, uint8_t colour)

@@ -219,8 +219,8 @@ static void animate(void)
         ++last;
         ++age;
         sing();
-        if (music_on)
-            dance_step();
+        if (music_on && (last & 1))
+            dance_step();               /* thirty times a second */
 
         if (fx && ++fx_ticks == 6) {
             fx_ticks = 0;
@@ -377,7 +377,7 @@ static void set_style(uint8_t which)
 static int command(char key)
 {
     stir();
-    if (music_on && key != ' ' && key != '+' && key != '-' && key != 'v') {
+    if (music_on && key != ' ' && key != '+' && key != '-' && key != 'v' && key != 'l' && key != 'u') {
         music_stop();               /* any other key ends the music */
         return 1;
     }
@@ -397,7 +397,9 @@ static int command(char key)
         status(sound ? "sounds on" : "sounds off");
     }
     if (key == 'v' && music_on)
-        dance_mode(!d_mode);        /* the face, or rings */
+        dance_next();               /* the next scene */
+    if ((key == 'l' || key == 'u') && music_on)
+        dance_egg(key == 'l' ? 1 : 2);
     if (key == 'm') {
         set_style(!style);
         if (music_on)
@@ -528,9 +530,7 @@ static int receive_music(void)
     music_start();
     music_was = 1;
     dance_begin(style);
-    mood = HAPPY;
-    draw_face();
-    status("space talks, v looks, other keys stop");
+    status("space talks, v scenes, other keys stop");
     return 1;
 }
 

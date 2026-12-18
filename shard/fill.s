@@ -6,7 +6,7 @@
 ; colour RAM that colour_to points at with col. Nothing is checked: w and h of
 ; zero do nothing, and the rectangle must lie on the screen.
 
-        .export _fill_go
+        .export _fill_go, _cell_go
         .import _screen_to, _colour_to
         .import _f_x, _f_y, _f_w, _f_h, _f_code, _f_col
         .importzp ptr1, ptr2, ptr3
@@ -62,6 +62,37 @@ cell:   lda _f_code
 :       dec _f_h
         bne rows
 done:   rts
+
+; One cell: f_x, f_y, f_code, f_col, then cell_go(). Same rules as fill_go.
+_cell_go:
+        ldx _f_y
+        lda rowlo,x
+        clc
+        adc _f_x
+        sta ptr3
+        lda rowhi,x
+        adc #0
+        sta ptr3+1
+        clc
+        lda _screen_to
+        adc ptr3
+        sta ptr1
+        lda _screen_to+1
+        adc ptr3+1
+        sta ptr1+1
+        ldy #0
+        lda _f_code
+        sta (ptr1),y
+        clc
+        lda _colour_to
+        adc ptr3
+        sta ptr1
+        lda _colour_to+1
+        adc ptr3+1
+        sta ptr1+1
+        lda _f_col
+        sta (ptr1),y
+        rts
 
         .rodata
 rowlo:  .repeat 25, i
