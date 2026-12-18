@@ -1,6 +1,6 @@
 /*
  * Dance: what the screen does while a tune plays. The face steps aside (it only
- * comes back while you talk to him) and one of three scenes takes the screen, all
+ * comes back while you talk to him) and one of four scenes takes the screen, all
  * driven by the SID registers that music.s is playing (music_frame):
  *
  *   1  equaliser    thirteen bars, a note lifts the bar for its pitch (and its
@@ -9,6 +9,9 @@
  *                   pulse width and level, and the filter
  *   3  aquarium     fish swim, dart on each note and speed up when it is loud;
  *                   bubbles rise from the bottom
+ *   4  lava lamp    blobs of wax rise and sink; notes and drums give them a push,
+ *                   loud passages speed them up, and the colours change as the
+ *                   beats pile up
  *
  * The v key moves to the next scene. In the rainbow, when nearly every bar
  * reaches the top together (rarely, and never twice in four minutes) a
@@ -24,6 +27,8 @@
  *
  * The scenes use rows 0 to 20 (row 21 is the status line).
  */
+
+#include <string.h>
 
 #define BARS 13
 #define FISH 6
@@ -602,6 +607,223 @@ static void tank_step(uint8_t note, uint8_t loud)
         }
 }
 
+/* ---- the lava lamp: blobs of wax rise and sink in a glass ---- */
+
+#define BLOBS 5
+#define LROWS 15                        /* the glass: screen rows 3 to 17 */
+#define LWIDE 20                        /* columns 10 to 29 */
+
+/* half the width of the glass on each of its rows: wide at the bottom */
+static const uint8_t lamp_hw[LROWS] = { 4, 4, 5, 5, 5, 6, 6, 7, 7, 8, 8, 8, 9, 9, 9 };
+/* liquid, then the wax from the bottom (hot) to the top (cool), for each palette */
+static const uint8_t lamp_pal_col[3][4] = {
+    { 2, 7, 8, 10 }, { 6, 1, 3, 14 }, { 4, 7, 10, 15 }
+};
+static const uint8_t blob_rows[3] = { 3, 5, 7 };
+static const uint8_t blob_hw[3][7] = {
+    { 1, 2, 1, 0, 0, 0, 0 }, { 1, 2, 2, 2, 1, 0, 0 }, { 1, 2, 3, 3, 3, 2, 1 }
+};
+static const int8_t sway[16] = { 0, 1, 2, 2, 3, 2, 2, 1, 0, -1, -2, -2, -3, -2, -2, -1 };
+static const uint8_t lb_kind[BLOBS] = { 2, 0, 1, 0, 0 };
+static const uint16_t lb_start[BLOBS] = { 300, 150, 60, 380, 220 };
+static const int8_t lb_off[BLOBS] = { 0, -3, 2, -1, 3 };    /* where each sits across the glass */
+
+static uint8_t lamp_now[LROWS * LWIDE], lamp_shown[LROWS * LWIDE], lamp_pool[2 * LWIDE];
+static uint16_t row_off[LROWS], lb_y[BLOBS];    /* the centre, in 32nds of a row */
+static int8_t lb_v[BLOBS], lb_bs[BLOBS];        /* speed now, and the speed it settles to */
+static uint8_t lb_ph[BLOBS], lb_key[BLOBS][2], lamp_pal, lamp_t;
+static uint16_t lamp_rows;                      /* the rows that may need drawing */
+
+static uint8_t lamp_liquid(void)
+{
+    return d_colours ? 11 : lamp_pal_col[lamp_pal][0];
+}
+
+/* the whole lamp but the wax: cap, glass, liquid and base */
+static void lamp_paint(void)
+{
+    static uint8_t r, hw, c;
+
+    c = d_colours ? 5 : 12;
+    fill(18, 0, 4, 1, 160, c);
+    fill(17, 1, 6, 1, 160, c);
+    fill(16, 2, 8, 1, 160, c);
+    for (r = 0; r < LROWS; ++r) {
+        hw = lamp_hw[r];
+        cell(19 - hw, 3 + r, 160, c);
+        cell(20 + hw, 3 + r, 160, c);
+        fill(20 - hw, 3 + r, 2 * hw, 1, 160, lamp_liquid());
+    }
+    fill(10, 18, 20, 1, 160, c);
+    fill(8, 19, 24, 1, 160, 11);
+    fill(7, 20, 26, 1, 160, d_colours ? 5 : 11);
+    memset(lamp_shown, 0, sizeof lamp_shown);
+    lamp_rows = 0x7fff;
+}
+
+/* mark the rows a blob covers, centred on row cy */
+static void lamp_mark(uint8_t kind, int8_t cy)
+{
+    static uint8_t nr, k;
+    static int8_t r;
+
+    nr = blob_rows[kind];
+    for (k = 0; k < nr; ++k) {
+        r = cy - nr / 2 + k;
+        if (r >= 0 && r < LROWS)
+            lamp_rows |= 1u << r;
+    }
+}
+
+/* where the wax is, from the blobs and the pool at the bottom */
+static void lamp_build(void)
+{
+    static uint8_t i, k, nr, half, c, lo, hi;
+    static int8_t r, cy;
+
+    memset(lamp_now, 0, sizeof lamp_now);
+    memcpy(lamp_now + 13 * LWIDE, lamp_pool, sizeof lamp_pool);
+    for (i = 0; i < BLOBS; ++i) {
+        nr = blob_rows[lb_kind[i]];
+        cy = (int8_t)(lb_y[i] >> 5);
+        c = (uint8_t)(10 + lb_off[i] + sway[(lb_ph[i] >> 3) & 15]);
+        for (k = 0; k < nr; ++k) {
+            r = cy - nr / 2 + k;
+            if (r < 0 || r >= LROWS)
+                continue;
+            half = blob_hw[lb_kind[i]][k];
+            lo = 10 - lamp_hw[r];
+            hi = 10 + lamp_hw[r];               /* one past the glass */
+            if (c - half > lo)
+                lo = c - half;
+            if (c + half + 1 < hi)
+                hi = c + half + 1;
+            if (hi > lo)
+                memset(lamp_now + row_off[r] + lo, 1, hi - lo);
+        }
+    }
+}
+
+static uint8_t wax_colour(uint8_t r)
+{
+    if (d_colours)
+        return r < 5 ? 1 : r < 10 ? 13 : 5;
+    return lamp_pal_col[lamp_pal][r < 5 ? 3 : r < 10 ? 2 : 1];
+}
+
+static void lamp_show(void)
+{
+    static uint8_t r, c;
+    static uint8_t *a, *b;
+
+    for (r = 0; r < LROWS; ++r) {
+        if (!(lamp_rows & (1u << r)))
+            continue;
+        a = lamp_now + row_off[r];
+        b = lamp_shown + row_off[r];
+        for (c = 0; c < LWIDE; ++c)
+            if (a[c] != b[c]) {
+                cell(10 + c, 3 + r, 160, a[c] ? wax_colour(r) : lamp_liquid());
+                b[c] = a[c];
+            }
+    }
+    lamp_rows = 0;
+}
+
+static void lamp_enter(void)
+{
+    static uint8_t i, k, w, c;
+
+    for (i = 0; i < LROWS; ++i)
+        row_off[i] = i * LWIDE;
+    memset(lamp_pool, 0, sizeof lamp_pool);
+    for (k = 0; k < 2; ++k) {                           /* the pool: two rows at the bottom */
+        w = lamp_hw[13 + k] - (k == 0 ? 2 : 0);
+        for (c = 10 - w; c < 10 + w; ++c)
+            lamp_pool[k * LWIDE + c] = 1;
+    }
+    lamp_pal = 0;
+    lamp_t = 0;
+    for (i = 0; i < BLOBS; ++i) {
+        lb_y[i] = lb_start[i];
+        lb_bs[i] = (i & 1 ? -2 : 3) - (i == 4);
+        lb_v[i] = lb_bs[i];
+        lb_ph[i] = i * 37;
+        lb_key[i][0] = (uint8_t)(lb_y[i] >> 5);
+        lb_key[i][1] = (lb_ph[i] >> 3) & 15;
+    }
+    lamp_paint();
+    lamp_build();
+    lamp_show();
+}
+
+static void lamp_kick(uint8_t i)
+{
+    if (lb_v[i] >= 0 && lb_v[i] < 9)
+        lb_v[i] += 3;
+    else if (lb_v[i] < 0 && lb_v[i] > -9)
+        lb_v[i] -= 3;
+}
+
+static void lamp_step(uint8_t note, uint8_t hit, uint8_t loud)
+{
+    static uint8_t i, v, pal, nr, speed, moved, row, phase;
+    static int16_t y;
+
+    if (!d_colours) {                           /* the colours change as the beats pile up */
+        pal = (d_beat >> 5) % 3;
+        if (pal != lamp_pal) {
+            lamp_pal = pal;
+            lamp_paint();
+            lamp_build();
+            lamp_show();
+        }
+    }
+    for (v = 0; v < 3; ++v)
+        if (note & voice_bit[v])
+            lamp_kick(v);
+    if (hit)
+        for (i = 0; i < BLOBS; ++i)
+            lamp_kick(i);
+    if (++lamp_t < 5)
+        return;
+    lamp_t = 0;                                 /* the wax moves a few times a second */
+    speed = 1 + (loud >> 7);
+    moved = 0;
+    for (i = 0; i < BLOBS; ++i) {
+        ++lb_ph[i];
+        if (lb_v[i] > lb_bs[i])
+            --lb_v[i];
+        else if (lb_v[i] < lb_bs[i])
+            ++lb_v[i];
+        nr = blob_rows[lb_kind[i]] / 2;
+        y = (int16_t)lb_y[i] + lb_v[i] * speed;
+        if (y < (int16_t)(nr * 32 + 16)) {      /* the top: sink */
+            y = nr * 32 + 16;
+            lb_bs[i] = 2 + (rnd() & 1);
+            lb_v[i] = lb_bs[i];
+        } else if (y > (int16_t)((13 - nr) * 32)) {     /* the pool: rise again */
+            y = (13 - nr) * 32;
+            lb_bs[i] = -(2 + (rnd() & 1));
+            lb_v[i] = lb_bs[i];
+        }
+        lb_y[i] = (uint16_t)y;
+        row = (uint8_t)(lb_y[i] >> 5);
+        phase = (lb_ph[i] >> 3) & 15;
+        if (lb_key[i][0] != row || lb_key[i][1] != phase) {
+            lamp_mark(lb_kind[i], (int8_t)lb_key[i][0]);        /* where it was */
+            lamp_mark(lb_kind[i], (int8_t)row);                 /* and where it is */
+            lb_key[i][0] = row;
+            lb_key[i][1] = phase;
+            moved = 1;
+        }
+    }
+    if (moved) {                                /* only when something moved a cell */
+        lamp_build();
+        lamp_show();
+    }
+}
+
 /* ---- the whole screen ---- */
 
 /* 0: the face (to talk with), 1 to 3: a scene */
@@ -626,6 +848,8 @@ static void dance_mode(uint8_t m)
         sid_enter();
     if (m == 3)
         tank_enter();
+    if (m == 4)
+        lamp_enter();
 }
 
 static void dance_begin(uint8_t colours)
@@ -664,7 +888,7 @@ static void dance_egg(uint8_t which)
 /* the v key: the next scene, or back to the scene from the face */
 static void dance_next(void)
 {
-    dance_mode(d_mode ? d_mode % 3 + 1 : d_scene);
+    dance_mode(d_mode ? d_mode % 4 + 1 : d_scene);
 }
 
 /* once an interrupt's worth of time: read the registers and move things */
@@ -724,7 +948,9 @@ static void dance_step(void)
         egg_step();                                 /* after the bars: it draws over them */
     } else if (d_mode == 2) {
         sid_step();
-    } else {
+    } else if (d_mode == 3) {
         tank_step(note, loudest);
+    } else {
+        lamp_step(note, hit, loudest);
     }
 }
