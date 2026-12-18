@@ -396,6 +396,31 @@ static void bubble(uint8_t x)
         }
 }
 
+/* what lies on the sand: a treasure chest with coins, or a wrecked ship, by turns */
+static uint8_t wreck, chest, spark;
+static const uint8_t coin_x[3] = { 13, 15, 16 };
+
+static void sunken(void)
+{
+    chest = !(wreck++ & 1);
+    spark = 0;
+    if (chest) {
+        fill(12, 17, 6, 1, 160, 8);             /* lid */
+        fill(12, 18, 6, 2, 160, 9);             /* body */
+        fill(14, 18, 2, 1, 160, 7);             /* the lock */
+        cell(13, 16, 81, 7);                    /* coins spilling out */
+        cell(15, 16, 81, 7);
+        cell(16, 16, 81, 7);
+    } else {
+        fill(28, 18, 7, 1, 160, 9);             /* hull */
+        fill(29, 19, 5, 1, 160, 8);
+        fill(31, 14, 1, 4, 93, 11);             /* mast */
+        fill(32, 14, 2, 3, 160, 1);             /* torn sail */
+        cell(33, 16, 32, 0);
+        cell(30, 17, 160, 1);
+    }
+}
+
 static void tank_enter(void)
 {
     static uint8_t i, h;
@@ -404,6 +429,7 @@ static void tank_enter(void)
     for (i = 0; i < WEED; ++i)
         for (h = 0; h < 3 + (i & 1); ++h)
             cell(weed_at[i], 19 - h, 160, 5);
+    sunken();
     for (i = 0; i < FISH; ++i) {
         fs_len[i] = i & 1 ? 5 : 3;
         fs_dir[i] = (i >> 1) & 1;
@@ -439,6 +465,15 @@ static void tank_step(uint8_t note, uint8_t loud)
         if (++fs_cnt[i] >= w) {
             fs_cnt[i] = 0;
             fish_move(i);
+        }
+    }
+    if (chest) {                                /* a coin glints now and then */
+        if (spark) {
+            cell(coin_x[spark - 1], 16, 81, 7);
+            spark = 0;
+        } else if (!(rnd() & 15)) {
+            spark = 1 + rnd() % 3;
+            cell(coin_x[spark - 1], 16, 81, 1);
         }
     }
     rise = (rise + 1) & 3;                      /* bubbles rise every fourth step */
