@@ -3,7 +3,7 @@
  * and moves the mouth from the loudness track sent with it.
  *
  * Keys: space starts and stops talking, p next character, c colours, f effects,
- * s sid sounds, h quiet sid hum, + and - volume, r replay, m makeover, q quit.
+ * s sid sounds, h quiet sid hum, r replay, m makeover, q quit.
  * In the facey77 makeover the colour key changes the rain.
  * The server can write its own address into server_patch before uploading.
  * Keep string literals lowercase: cc65 turns uppercase into PETSCII graphics.
@@ -381,16 +381,27 @@ static void talk(void)
     }
 }
 
+/* the two key lines at the bottom: while music plays, only what works then */
+static void show_help(void)
+{
+    cclearxy(0, 23, 40);
+    cclearxy(0, 24, 40);
+    if (music_on) {
+        cputsxy(1, 23, "n new tune v scene space talk");
+        cputsxy(1, 24, "p who  any other key stops the music");
+    } else {
+        cputsxy(1, 23, "space talk p who c colour m makeover");
+        cputsxy(1, 24, "f fx s sfx h hum r again q quit");
+    }
+}
+
 static void apply_theme(void)
 {
     tint = style ? 0 : tints[theme];
     bgcolor(0);
     bordercolor(style ? 0 : border[theme]);
     textcolor(tint ? tint : 15);
-    cclearxy(0, 23, 40);
-    cclearxy(0, 24, 40);
-    cputsxy(1, 23, "space talk p who c colour m makeover");
-    cputsxy(1, 24, "f fx s sfx h hum +- vol r again q quit");
+    show_help();
     draw_face();
 }
 
@@ -415,7 +426,10 @@ static void set_style(uint8_t which)
 static int command(char key)
 {
     stir();
-    if (music_on && key != ' ' && key != '+' && key != '-' && key != 'v' && key != 'l' && key != 'u' && key != 'n') {
+    if (music_on && (key == 'r' || key == 'f' || key == 's' || key == 'h' || key == 'c'
+                     || key == 'm' || key == '+' || key == '-'))
+        return 1;                   /* these do nothing while music plays */
+    if (music_on && key != ' ' && key != 'v' && key != 'l' && key != 'u' && key != 'n') {
         music_cut = 1;
         music_stop();               /* any other key ends the music */
         return 1;
@@ -463,10 +477,6 @@ static int command(char key)
         status("another tune...");
         tell_server(0x4e);                  /* ascii "N" */
     }
-    if (key == '+' && volume < UA_VOLUME_MAX)
-        volume = volume + 8 > UA_VOLUME_MAX ? UA_VOLUME_MAX : volume + 8;
-    if (key == '-' && volume > 7)
-        volume -= 8;
     return 1;
 }
 
@@ -586,7 +596,8 @@ static int receive_music(void)
         set_style(0);
     }
     dance_begin(style);
-    status("n new tune, v scene, other keys stop");
+    show_help();
+    status("");
     return 1;
 }
 
