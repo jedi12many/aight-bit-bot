@@ -33,13 +33,16 @@ uint8_t *screen_to = (uint8_t *)0x0400, *colour_to = (uint8_t *)0xd800;   /* fil
 
 /* music.s plays one frame of SID registers per interrupt, from the REU */
 extern volatile uint8_t music_on;
-extern uint8_t music_skip, music_duck, music_pos[3], music_frame[25];
+extern uint8_t music_skip, music_duck, music_pos[3], music_frame[200];
+extern uint8_t music_chips, music_stride, music_addr_lo[8], music_addr_hi[8];
+static uint8_t chip_model[8];       /* 0 unknown, 1 6581, 2 8580, 3 either */
 extern uint16_t music_left;
 void music_start(void);
 void music_stop(void);
 #define MUSIC_BASE 0x100000UL       /* above the two speech buffers */
 #define MUSIC_BANKS 32              /* 2 MB of REU holds it all */
-#define MUSIC_MAX 20000u            /* frames, 25 bytes each */
+#define MUSIC_MAX 20000u            /* frames, 25 bytes for each chip */
+#define MUSIC_BYTES 2000000UL       /* what the REU holds of it */
 #define PAL (*(volatile uint8_t *)0x02a6)
 
 /* found by these four bytes and filled in with the server's address */
@@ -567,22 +570,32 @@ static int discard(uint32_t len)
     return 1;
 }
 
-/* "AM", frames (2), tune rate in hz (1), then 25 register values per frame */
-static int receive_music(void)
+/* "AM", frames (2), tune rate in hz (1), then 25 register values per frame.
+ * "AS" is the same for a tune with several SID chips: after the rate comes the number
+ * of chips (1), then an address code and a model for each (2 each), and every frame has
+ * 25 registers for each chip, one after the other. The code is the chip's address
+ * as the high bits of it: $42 is $d420, $e0 is $de00. */
+static int receive_music(uint8_t several)
 {
-    static uint8_t info[3];
+    static uint8_t info[4], chips[16];
     uint16_t count, got;
     uint32_t total, done = 0;
+    uint8_t n, i, ok;
 
     now_has = 0;                        /* the title comes after the tune */
 
-    if (!receive_into(info, sizeof(info)))
+    if (!receive_into(info, several ? 4 : 3))
+        return 0;
+    n = several ? info[3] : 1;
+    ok = n >= 1 && n <= 8;
+    if (several && ok && !receive_into(chips, 2 * n))
         return 0;
     count = info[0] | ((uint16_t)info[1] << 8);
-    total = (uint32_t)count * 25;
+    total = (uint32_t)count * 25 * (ok ? n : 1);
     music_cut = 1;
     music_stop();                   /* never write over what is being played */
-    if (listening || !count || count > MUSIC_MAX || reu_banks < MUSIC_BANKS) {
+    if (listening || !ok || !count || count > MUSIC_MAX || total > MUSIC_BYTES
+        || reu_banks < MUSIC_BANKS) {
         if (!listening)
             status("no room for that tune");
         return discard(total);
@@ -607,6 +620,16 @@ static int receive_music(void)
     music_pos[1] = (MUSIC_BASE >> 8) & 0xff;
     music_pos[2] = (MUSIC_BASE >> 16) & 0xff;
     music_left = count;
+    music_chips = n;
+    music_stride = 25 * n;
+    music_addr_lo[0] = 0;
+    music_addr_hi[0] = 0xd4;
+    chip_model[0] = 0;
+    for (i = 0; several && i < n; ++i) {
+        music_addr_lo[i] = (chips[2 * i] & 15) << 4;
+        music_addr_hi[i] = 0xd0 + (chips[2 * i] >> 4);
+        chip_model[i] = chips[2 * i + 1];
+    }
     /* a 50 hz tune on a 60 hz machine: let every sixth interrupt go by */
     music_skip = (!PAL && info[2] <= 50) ? 6 : 0;
     music_start();
@@ -674,7 +697,9 @@ static int receive_message(void)
     if (!receive_into(header, 2))
         return 0;
     if (header[0] == 0x41 && header[1] == 0x4d)     /* ascii "AM" */
-        return receive_music();
+        return receive_music(0);
+    if (header[0] == 0x41 && header[1] == 0x53)     /* ascii "AS": a tune with several SIDs */
+        return receive_music(1);
     if (header[0] == 0x41 && header[1] == 0x43)     /* ascii "AC": who is active */
         return receive_who();
     if (header[0] == 0x41 && header[1] == 0x4c)     /* ascii "AL": listening begins or ends */

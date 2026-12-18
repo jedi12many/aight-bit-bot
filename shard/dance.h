@@ -424,9 +424,151 @@ static void sid_filter(void)
     sf_route = route;
 }
 
+/* ---- every SID chip of a tune that has several ---- */
+
+/* Each chip gets a block: its address, then a line for each voice with the note, the
+ * waveforms and a bar. Up to three chips go one under another; more, in two columns. */
+static uint8_t mx_level[24], mx_gate[24], mx_len[24], mx_ctrl[24];
+static uint16_t mx_freq[24];
+static const uint8_t chip_col[8] = { 10, 13, 14, 7, 3, 5, 8, 4 };
+
+static uint8_t mx_x(uint8_t chip)
+{
+    return music_chips > 3 ? (chip & 1) * 20 : 0;
+}
+
+static uint8_t mx_y(uint8_t chip)
+{
+    return music_chips > 3 ? (chip >> 1) * 5 : 1 + chip * 5;
+}
+
+static uint8_t mx_colour(uint8_t chip)
+{
+    return d_colours ? (chip & 1 ? 13 : 5) : chip_col[chip];
+}
+
+/* the nearest note to a frequency register, by halving: 88 notes from C0 */
+static uint8_t mx_nearest(uint16_t f)
+{
+    static uint8_t lo, hi, mid;
+
+    lo = 0;
+    hi = 87;
+    while (lo < hi) {
+        mid = (lo + hi) >> 1;
+        if (note_reg[mid] < f)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo && f - note_reg[lo - 1] < note_reg[lo] - f)
+        --lo;
+    return lo;
+}
+
+static void mx_enter(void)
+{
+    static uint8_t k, x, y, m;
+    static const char *model[4] = { "", " 6581", " 8580", " 6581/8580" };
+
+    d_fresh = 1;
+    for (k = 0; k < music_chips; ++k) {
+        x = mx_x(k);
+        y = mx_y(k);
+        txt(x + 1, y, "SID", mx_colour(k));
+        cell(x + 5, y, 49 + k, mx_colour(k));
+        cell(x + 7, y, 36, 1);
+        hex1(x + 8, y, music_addr_hi[k] >> 4, 1);
+        hex1(x + 9, y, music_addr_hi[k], 1);
+        hex1(x + 10, y, music_addr_lo[k] >> 4, 1);
+        hex1(x + 11, y, music_addr_lo[k], 1);
+        m = chip_model[k] & 3;
+        if (m && music_chips <= 3)
+            txt(x + 12, y, model[m], 11);
+        for (m = 0; m < 3; ++m)
+            mx_len[3 * k + m] = 0;
+    }
+    if (music_chips <= 3)
+        txt(1, 0, "ALL THE SID CHIPS OF THIS TUNE", d_colours ? 5 : 15);
+}
+
+static void mx_voice(uint8_t k, uint8_t v)
+{
+    static uint8_t i, x, y, c, ctrl, gate, hi, target, lv, len, now, wide, diff;
+    static uint16_t f;
+    static const uint8_t *r;
+
+    i = 3 * k + v;
+    r = music_frame + 25 * k + voice_at[v];
+    x = mx_x(k);
+    y = mx_y(k) + 1 + v;
+    c = mx_colour(k);
+    wide = music_chips <= 3;
+    ctrl = r[4];
+    hi = r[1];
+    f = r[0] | ((uint16_t)hi << 8);
+    gate = ctrl & 1;
+    lv = mx_level[i];
+    if (gate) {
+        if (!mx_gate[i])
+            lv = 255;
+        else if (hi != (mx_freq[i] >> 8) && lv < 200)
+            lv = 200;
+        target = r[6] & 0xf0;
+        if (lv > target)
+            lv -= ((lv - target) >> 2) + 1;
+    } else if (lv) {
+        lv -= (lv >> 2) + 1;
+    }
+    mx_gate[i] = gate;
+    mx_level[i] = lv;
+
+    if (d_fresh || f != mx_freq[i]) {
+        mx_freq[i] = f;
+        if (f) {
+            now = mx_nearest(f);
+            cell(x + 1, y, note_name[(now % 12) * 2] & 63, c);
+            cell(x + 2, y, note_name[(now % 12) * 2 + 1] == '#' ? 35 : 32, c);
+            cell(x + 3, y, 48 + now / 12, c);
+        } else {
+            txt(x + 1, y, "---", 11);
+        }
+    }
+    diff = d_fresh ? 255 : ctrl ^ mx_ctrl[i];
+    if (diff & 0xf0) {
+        cell(x + 5, y, 20, ctrl & 0x10 ? c : 11);       /* T */
+        cell(x + 6, y, 19, ctrl & 0x20 ? c : 11);       /* S */
+        cell(x + 7, y, 16, ctrl & 0x40 ? c : 11);       /* P */
+        cell(x + 8, y, 14, ctrl & 0x80 ? c : 11);       /* N */
+    }
+    mx_ctrl[i] = ctrl;
+    len = (uint8_t)(((uint16_t)lv * (wide ? 28 : 9)) >> 8);
+    now = mx_len[i];
+    if (len > now)
+        fill(x + 10 + now, y, len - now, 1, 160, c);
+    else if (len < now)
+        fill(x + 10 + len, y, now - len, 1, 32, 0);
+    mx_len[i] = len;
+}
+
+static void mx_step(void)
+{
+    static uint8_t k, v;
+
+    for (k = 0; k < music_chips; ++k)
+        for (v = 0; v < 3; ++v)
+            mx_voice(k, v);
+    d_fresh = 0;
+}
+
 static void sid_enter(void)
 {
     static uint8_t v, b, c;
+
+    if (music_chips > 1) {
+        mx_enter();
+        return;
+    }
 
     c = d_colours ? 5 : 15;
     txt(1, 0, "SID 1 OF 1  3 VOICES  VALUES IN HEX", c);
@@ -454,6 +596,10 @@ static void sid_step(void)
 {
     static uint8_t v;
 
+    if (music_chips > 1) {
+        mx_step();
+        return;
+    }
     for (v = 0; v < 3; ++v)
         sid_voice(v);
     sid_filter();

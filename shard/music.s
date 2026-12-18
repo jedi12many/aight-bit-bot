@@ -11,14 +11,20 @@
 ;                60 Hz machine)
 ;   _music_on    non-zero while a tune plays
 ;   _music_duck  loudest volume allowed, 0-15 (0 while he listens to you)
-;   _music_frame the 25 registers being played, for the face to dance to
+;   _music_frame the registers being played, for the face to dance to: 25 for
+;                each chip one after the other
+;   _music_chips how many SID chips (1 to 8); a frame has 25 registers for each
+;   _music_stride 25 times that: the bytes of one frame in the REU
+;   _music_addr_lo/hi  where each chip is (chip 1 is $d400)
 ; void _music_start(void);  void _music_stop(void);
 
         .export _music_start, _music_stop
         .export _music_pos, _music_left, _music_skip, _music_on, _music_duck
-        .export _music_frame
+        .export _music_frame, _music_chips, _music_stride
+        .export _music_addr_lo, _music_addr_hi
 
 FRAME   = 25                    ; SID registers $d400-$d418
+MAXCHIPS = 8
 SID     = $d400
 IRQVEC  = $0314
 
@@ -37,8 +43,23 @@ _music_skip:    .res 1
 _music_duck:    .res 1
 level:          .res 1
 count:          .res 1
+chip:           .res 1
+_music_chips:   .res 1
+_music_stride:  .res 1
+_music_addr_lo: .res MAXCHIPS
+_music_addr_hi: .res MAXCHIPS
 frame:
-_music_frame:  .res FRAME
+_music_frame:  .res FRAME*MAXCHIPS
+
+        .rodata
+; where each chip's registers are in the frame, and where its volume is
+srclo:  .byte <(frame+0*FRAME), <(frame+1*FRAME), <(frame+2*FRAME), <(frame+3*FRAME)
+        .byte <(frame+4*FRAME), <(frame+5*FRAME), <(frame+6*FRAME), <(frame+7*FRAME)
+srchi:  .byte >(frame+0*FRAME), >(frame+1*FRAME), >(frame+2*FRAME), >(frame+3*FRAME)
+        .byte >(frame+4*FRAME), >(frame+5*FRAME), >(frame+6*FRAME), >(frame+7*FRAME)
+volat:  .byte 24, 24+FRAME, 24+2*FRAME, 24+3*FRAME, 24+4*FRAME, 24+5*FRAME
+        .byte 24+6*FRAME, 24+7*FRAME
+gates:  .byte 4, 11, 18, 24     ; the registers that silence a chip
 
         .code
 
@@ -73,12 +94,28 @@ _music_stop:
         sta IRQVEC
         lda chain+2
         sta IRQVEC+1
-        lda #0                  ; silence: gates off, volume down
-        sta SID+4
-        sta SID+11
-        sta SID+18
-        sta SID+24
+        jsr silence
 stopped: cli
+        rts
+
+; gates off and volume down, on every chip
+silence:
+        lda _music_chips
+        sta chip
+sil1:   dec chip
+        ldy chip
+        lda _music_addr_lo,y
+        sta clr+1
+        lda _music_addr_hi,y
+        sta clr+2
+        ldx #3
+sil2:   ldy gates,x
+        lda #0
+clr:    sta $ffff,y
+        dex
+        bpl sil2
+        lda chip
+        bne sil1
         rts
 
 handler:
@@ -102,7 +139,7 @@ play:   lda #<frame
         sta REU_ADR+1
         lda _music_pos+2
         sta REU_ADR+2
-        lda #FRAME
+        lda _music_stride
         sta REU_LEN
         lda #0
         sta REU_LEN+1
@@ -110,26 +147,42 @@ play:   lda #<frame
         lda #FETCH
         sta REU_CMD             ; the CPU waits while it runs
 
-        lda frame+24            ; the volume, but no louder than the duck allows
+        ldy _music_chips        ; every chip's volume, no louder than the duck allows
+duck:   ldx volat-1,y
+        lda frame,x
         and #$0f
         cmp _music_duck
         bcc loud
         lda _music_duck
 loud:   sta level
-        lda frame+24
+        lda frame,x
         and #$f0
         ora level
-        sta frame+24
+        sta frame,x
+        dey
+        bne duck
 
+        ldy _music_chips        ; then each chip's 25 registers to where it is
+chips:  dey
+        lda srclo,y
+        sta get+1
+        lda srchi,y
+        sta get+2
+        lda _music_addr_lo,y
+        sta put+1
+        lda _music_addr_hi,y
+        sta put+2
         ldx #FRAME-1            ; downwards: gates after the envelopes
-copy:   lda frame,x
-        sta SID,x
+get:    lda $ffff,x
+put:    sta $ffff,x
         dex
-        bpl copy
+        bpl get
+        cpy #0
+        bne chips
 
         clc                     ; on to the next frame
         lda _music_pos
-        adc #FRAME
+        adc _music_stride
         sta _music_pos
         bcc counted
         inc _music_pos+1
@@ -148,10 +201,7 @@ finished:
 
         lda #0                  ; the end: silence, and no more fetching
         sta _music_on
-        sta SID+4
-        sta SID+11
-        sta SID+18
-        sta SID+24
+        jsr silence
         lda chain+1             ; unhook from inside the handler is safe: the
         sta IRQVEC              ; interrupt is masked while it runs
         lda chain+2

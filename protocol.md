@@ -27,6 +27,21 @@ Sent after the speech of a reply, to play a tune while the face keeps running.
 | 1 | the tune's rate in hz, 50 or 60 |
 | frames x 25 | the SID registers `$d400`-`$d418`, one set per frame |
 
+A tune with more than one SID chip is sent as `AS` instead:
+
+| Bytes | Field |
+|---|---|
+| 2 | `AS` |
+| 2 | number of frames (at most 20000, and frames x chips x 25 at most 2,000,000) |
+| 1 | the tune's rate in hz |
+| 1 | the number of chips, 1 to 8 |
+| chips x 2 | for each chip an address code and a model: the code is the address's high bits (`$42` is `$d420`, `$e0` is `$de00`), the model 0 unknown, 1 6581, 2 8580, 3 either |
+| frames x chips x 25 | for each frame, the 25 registers of chip 1, then chip 2, and so on |
+
+The first chip is always `$d400`. The server reads the other addresses from the tune's header, which
+describes at most three chips; the C64 side can play up to eight. The addresses must match how the Ultimate's
+UltiSID or SID sockets are set up, or the extra chips are written to nothing.
+
 The C64 stores the frames in the REU at `$100000` (2 MB of REU is needed), waits until
 the speech has finished, then copies one frame into the SID on each interrupt. A 50 Hz
 tune on a 60 Hz machine skips every sixth interrupt. Any key other than space, `+`, `-`, `n`, `v`, `l` and

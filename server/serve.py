@@ -291,7 +291,7 @@ def main() -> None:
             music.NOW = path
             music.remember(path)
             if ears:                    # the mic would hear the tune from the speakers
-                ears.music((len(data) - 5) / 25 / data[4] if data[4] else 0)
+                ears.music(music.seconds(data))
             show_now(True)
             nonlocal following
             following = True

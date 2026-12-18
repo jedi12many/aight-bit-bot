@@ -137,7 +137,7 @@ goes again after a few quiet seconds) and the screen dances to the music instead
   runs away; once in a long while a unicorn gallops across trailing a rainbow instead.
   Press `l` or `u` to see them whenever you like.
 - **Lava lamp:** blobs of wax rise and sink in a glass lamp; notes and drums give them a push, loud passages speed them up, and the colours change as the beats pile up (red, blue, purple; green in facey77).
-- **SID screen:** the chip's registers, live. For each of the three voices: the nearest note and its frequency, which waveforms are on (triangle, saw, pulse, noise), gate, ring and sync, the attack/decay/sustain/release, the pulse width and a level bar; then the filter (mode, which voices pass through it, cutoff, resonance) and the volume, all in hex. Tunes with two SID chips are not supported, so it always says one.
+- **SID screen:** the chip's registers, live. For each of the three voices: the nearest note and its frequency, which waveforms are on (triangle, saw, pulse, noise), gate, ring and sync, the attack/decay/sustain/release, the pulse width and a level bar; then the filter (mode, which voices pass through it, cutoff, resonance) and the volume, all in hex. A tune with several SID chips (the tune's header names up to three) gets a screen of its own in this slot: a block for each chip with its address, and for each voice the note, the waveforms and a level bar; with more than three chips the blocks go in two columns, up to eight. The chips' addresses have to match how the Ultimate's UltiSID or SID sockets are set in its own menu, or the extra chips are silent.
 - **Aquarium:** fish swim, dart on the notes and speed up when it is loud; bubbles rise.
 
 A line under the picture shows what is playing: a heart (red when the tune is one of
@@ -162,8 +162,8 @@ that fails anyway, the server plays another instead, and the title line shows wh
 Delete `unplayable.txt` and `checked.txt` to have them looked at again.
 
 Needs at least 2 MB of REU. Not every tune can be played this way: RSID files, tunes for
-two SID chips, tunes that run faster than the screen (multi-speed) and ones that wait on
-the raster are refused, and Monty says so. Tunes that play samples through the volume
+tunes that name more than three SID chips, tunes that run faster than the screen (multi-speed) and ones that wait on
+the raster are refused, and Monty says so. (Tunes for two or three SIDs play, if the Ultimate has them set to the tune's addresses.) Tunes that play samples through the volume
 register will sound wrong. **Original music:** ask him to write you a song ("compose something about fishing") and he asks a second request to Claude (`COMPOSE_MODEL`, default `claude-sonnet-5-5`) for a score in a small text notation (three voices, notes, drums, a waveform and envelope each); the server turns it into SID registers and facey plays it like any tune, under the title with "(original)". It takes up to a minute. Pieces are kept in `~/.facey64/compositions/` as plain text you can read and edit, he can play them again, and you can favourite them. Notes assume a PAL machine's clock, so an NTSC one plays them a little sharp. Music programs (`.prg` files in folders whose path has "music" or "sid" in it, such as two-SID demos) can be asked for by name too: facey cannot draw those, so the Ultimate runs the program on its own, facey's screen goes away, and he is relaunched after `MUSIC_MINUTES` (`bot sids` finds them; `MUSIC_PRG=0` leaves them out). Once a tune has been asked for, the next one follows when it ends (a different one, mostly new to him, a favourite now and then) until you press a key or ask him to stop; set `MUSIC_AUTOPLAY=0` to play one tune only. `MUSIC_SECONDS` (default 180) is how much of a tune plays,
 with a fade at the end.
 

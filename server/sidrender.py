@@ -4,11 +4,11 @@ A .sid file is a 6502 program that drives the SID chip. Here it is run in a smal
 emulator (py65) and the 25 SID registers are written down once per frame, so the
 C64 never runs the tune at all: it only copies each frame into the chip.
 
-    render(data, seconds) -> (rate in hz, 25 bytes per frame)
+    render(data, seconds) -> (rate in hz, the chips, 25 bytes per chip for each frame)
 
 Tunes that cannot be played this way raise Unsupported with the reason: RSID
-files (they need the whole machine), tunes that wait for the raster, tunes for
-two SID chips, and multi-speed tunes that run faster than the screen.
+files (they need the whole machine), tunes that wait for the raster, tunes that
+put a SID at an address that cannot be one, and multi-speed tunes that run faster than the screen.
 """
 import struct
 
@@ -33,8 +33,18 @@ def parse(data: bytes) -> dict:
         raise Unsupported("RSID tunes need the full machine")
     version, offset, load, init, play, songs, start, speed = struct.unpack(">HHHHHHHI", data[4:22])
     flags = struct.unpack(">H", data[0x76:0x78])[0] if version >= 2 and len(data) >= 0x78 else 0
-    if version >= 3 and len(data) > 0x7B and (data[0x7A] or data[0x7B]):
-        raise Unsupported("this tune needs more than one SID chip")
+    # the first chip is at $d400; a version 3 file may name the address of a second and
+    # a third as its high bits ($42 means $d420), and say which model each wants
+    models = [flags >> 4 & 3, flags >> 6 & 3, flags >> 8 & 3]
+    chips = [(0x40, models[0])]
+    for n, at in enumerate((0x7A, 0x7B)):
+        if version >= 3 and len(data) > at and data[at]:
+            code = data[at]
+            if code & 1 or not (0x42 <= code <= 0x7E or 0xE0 <= code <= 0xFE):
+                raise Unsupported(f"it puts a SID chip at an address (${code:02x}) that cannot be used")
+            if code in [c for c, _ in chips]:
+                continue
+            chips.append((code, models[n + 1] or models[0]))
     payload = data[offset:]
     if load == 0:
         if len(payload) < 2:
@@ -43,7 +53,7 @@ def parse(data: bytes) -> dict:
         payload = payload[2:]
     if not payload or load + len(payload) > 0x10000:
         raise Unsupported("the tune does not fit in memory")
-    return dict(load=load, init=init, play=play, songs=max(songs, 1),
+    return dict(load=load, init=init, play=play, songs=max(songs, 1), chips=chips,
                 start=start or 1, speed=speed, ntsc=(flags >> 2) & 3 == 2,
                 payload=payload)
 
@@ -100,7 +110,9 @@ class Player:
             self.call(self.tune["play"], PLAY_LIMIT)
         else:
             self.interrupt(PLAY_LIMIT)
-        return bytes(self.mem[0xD400:0xD400 + REGS])
+        mem = self.mem
+        return b"".join(bytes(mem[a:a + REGS]) for a in
+                        (0xD000 + (code << 4) for code, _ in self.tune["chips"]))
 
     def rate(self) -> int:
         """Calls per second: the screen's, unless the tune uses a CIA timer."""
@@ -117,17 +129,21 @@ class Player:
         return 50 if hz < 55 else 60
 
 
-def fade(frames: list, seconds: float, rate: int) -> None:
-    """Bring the volume down over the last couple of seconds."""
+def fade(frames: list, seconds: float, rate: int, chips: int = 1) -> None:
+    """Bring the volume of every chip down over the last couple of seconds."""
     n = min(len(frames), int(seconds * rate))
     for i in range(n):
         f = bytearray(frames[len(frames) - n + i])
-        volume = f[24] & 15
-        f[24] = (f[24] & 0xF0) | (volume * (n - 1 - i) // n)
+        for chip in range(chips):
+            at = 24 + REGS * chip
+            volume = f[at] & 15
+            f[at] = (f[at] & 0xF0) | (volume * (n - 1 - i) // n)
         frames[len(frames) - n + i] = bytes(f)
 
 
-def render(data: bytes, seconds: float = 180, song: int = 0) -> tuple[int, bytes]:
+def render(data: bytes, seconds: float = 180, song: int = 0) -> tuple[int, list, bytes]:
+    """The rate, the chips as (address code, model) and, for each frame, the 25 registers
+    of every chip one after the other."""
     tune = parse(data)
     song = song or tune["start"]
     if not 1 <= song <= tune["songs"]:
@@ -135,7 +151,8 @@ def render(data: bytes, seconds: float = 180, song: int = 0) -> tuple[int, bytes
     player = Player(tune, song)
     player.start()
     rate = player.rate()
-    count = min(int(seconds * rate), MAX_FRAMES)
+    chips = tune["chips"]
+    count = min(int(seconds * rate), MAX_FRAMES, 2_000_000 // (REGS * len(chips)))
     frames = [player.frame() for _ in range(count)]
-    fade(frames, 2.0, rate)
-    return rate, b"".join(frames)
+    fade(frames, 2.0, rate, len(chips))
+    return rate, chips, b"".join(frames)

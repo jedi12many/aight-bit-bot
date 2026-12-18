@@ -131,7 +131,9 @@ def fetch(path: str) -> bytes:
 
 def message(path: str) -> bytes:
     """What facey is sent: "AM", frames (2), the tune's rate in hz (1), then the
-    25 SID registers for each frame."""
+    25 SID registers for each frame. A tune with more than one SID chip is "AS" instead:
+    frames (2), rate (1), the number of chips (1), an address code and a model for each
+    chip (2 each), then each frame's registers for chip after chip."""
     import sidrender
     seconds = float(os.environ.get("MUSIC_SECONDS", "180"))
     if compose.is_composed(path):
@@ -146,7 +148,7 @@ def message(path: str) -> bytes:
     except OSError:
         pass
     try:
-        rate, regs = sidrender.render(data, seconds)
+        rate, chips, regs = sidrender.render(data, seconds)
     except sidrender.Unsupported as e:
         mark_bad(path, str(e))
         raise RuntimeError(f"{title(path)} can't be played this way: {e}") from e
@@ -154,7 +156,11 @@ def message(path: str) -> bytes:
         mark_bad(path, repr(e))
         raise RuntimeError(f"{title(path)} could not be prepared: {e!r}") from e
     mark_ok(path)
-    out = b"AM" + struct.pack("<HB", len(regs) // 25, rate) + regs
+    if len(chips) == 1:
+        out = b"AM" + struct.pack("<HB", len(regs) // 25, rate) + regs
+    else:                               # "AS": the chips, each with its address and model
+        out = (b"AS" + struct.pack("<HBB", len(regs) // (25 * len(chips)), rate, len(chips))
+               + b"".join(bytes(c) for c in chips) + regs)
     try:
         CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
         cached.write_bytes(out)
@@ -163,6 +169,15 @@ def message(path: str) -> bytes:
     except OSError:
         pass                            # a cache is only a convenience
     return out
+
+
+def seconds(data: bytes) -> float:
+    """How long a tune message plays: "AM" has 5 bytes before the frames, "AS" 6 and 2 for each chip."""
+    if data[:2] == b"AS":
+        chips, rate = data[5], data[4]
+        return (len(data) - 6 - 2 * chips) / (25 * chips) / rate if rate else 0
+    rate = data[4]
+    return (len(data) - 5) / 25 / rate if rate else 0
 
 
 def message_later(path: str) -> concurrent.futures.Future:
@@ -175,7 +190,9 @@ def bad() -> dict:
         lines = UNPLAYABLE.read_text(encoding="utf-8").split("\n")
     except OSError:
         return {}
-    return {a: b for a, _, b in (line.partition("\t") for line in lines) if a}
+    # tunes once refused for needing more than one SID can be played now
+    return {a: b for a, _, b in (line.partition("\t") for line in lines)
+            if a and "more than one SID" not in b}
 
 
 def mark_bad(path: str, why: str) -> None:
