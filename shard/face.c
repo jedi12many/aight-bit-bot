@@ -398,7 +398,7 @@ static void set_style(uint8_t which)
 static int command(char key)
 {
     stir();
-    if (music_on && key != ' ' && key != '+' && key != '-' && key != 'v' && key != 'l' && key != 'u') {
+    if (music_on && key != ' ' && key != '+' && key != '-' && key != 'v' && key != 'l' && key != 'u' && key != 'n') {
         music_stop();               /* any other key ends the music */
         return 1;
     }
@@ -436,6 +436,17 @@ static int command(char key)
     }
     if (key == 'p' && !listening)
         tell_server(0x50);                  /* ascii "P" */
+    if (key == 'n' && !listening && !waiting) {
+        stop_fx();                          /* ask for a different tune */
+        mood = THINKING;
+        waiting = 1;
+        if (music_on)
+            dance_mode(0);
+        draw_face();
+        sting(STING_BLIP);
+        status("another tune...");
+        tell_server(0x4e);                  /* ascii "N" */
+    }
     if (key == '+' && volume < UA_VOLUME_MAX)
         volume = volume + 8 > UA_VOLUME_MAX ? UA_VOLUME_MAX : volume + 8;
     if (key == '-' && volume > 7)
@@ -553,7 +564,7 @@ static int receive_music(void)
     music_start();
     music_was = 1;
     dance_begin(style);
-    status("space talks, v scenes, other keys stop");
+    status("n new tune, v scene, other keys stop");
     return 1;
 }
 

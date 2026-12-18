@@ -122,7 +122,7 @@ def split_tags(line: str) -> tuple[int | None, int, str]:
     return mood, fx, line
 
 
-TALK, DONE, NEXT = b"T", b"S", b"P"      # sent by the C64
+TALK, DONE, NEXT, ANOTHER = b"T", b"S", b"P", b"N"      # sent by the C64
 
 
 def make_ears():
@@ -383,6 +383,8 @@ def main() -> None:
                     try:
                         if k == NEXT:
                             switch()
+                        elif k == ANOTHER:      # the button for a different tune
+                            respond("Play something else.", heard=True)
                         elif not ears:
                             if k == DONE:
                                 send(0, b"")

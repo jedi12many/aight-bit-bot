@@ -83,6 +83,7 @@ describes who it is (used when there is an API key). `bot restart`, then press
 | m | makeover: facey64 or facey77 |
 | f | try the effects |
 | s | SID sounds on or off |
+| n | ask Monty for a different tune (any time; he picks one and says what it is) |
 | v | while music plays: the next scene (rainbow, fireflies, aquarium) |
 | l, u | while music plays: the leprechaun, the unicorn |
 | + / - | voice volume (from the next sentence) |
@@ -108,7 +109,7 @@ smaller the folder, the faster the scan), then `bot sids`. After that:
 
 - "Play something spooky", "Play some Rob Hubbard": he picks one from your collection.
 - "Add this to my favourites": saved; he leans towards them when choosing.
-- "Stop the music": he stops it. Any key on the C64 other than space, `+`, `-`, `v`, `l` and `u` does too.
+- "Stop the music": he stops it. Any key on the C64 other than space, `+`, `-`, `n`, `v`, `l` and `u` does too.
 - Space talks to him as usual. The music goes quiet while you hold the floor, so the
   microphone hears you rather than the speaker, and comes back when you finish.
 

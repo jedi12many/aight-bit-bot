@@ -14,7 +14,7 @@ One message per sentence, server to C64. Integers are little-endian.
 
 ## C64 to server
 
-Single bytes: `T` start listening, `S` stop and answer, `P` next character.
+Single bytes: `T` start listening, `S` stop and answer, `P` next character, `N` pick a different tune (the server asks the character to play something else).
 
 ## Music (server to C64)
 
@@ -29,7 +29,7 @@ Sent after the speech of a reply, to play a tune while the face keeps running.
 
 The C64 stores the frames in the REU at `$100000` (2 MB of REU is needed), waits until
 the speech has finished, then copies one frame into the SID on each interrupt. A 50 Hz
-tune on a 60 Hz machine skips every sixth interrupt. Any key other than space, `+`, `-`, `v`, `l` and
+tune on a 60 Hz machine skips every sixth interrupt. Any key other than space, `+`, `-`, `n`, `v`, `l` and
 `u` stops it (`v` changes the dance scene). The server makes the frames by running the tune in an emulator
 (`server/sidrender.py`).
 

@@ -187,7 +187,7 @@ def prompt(text: str, tunes: set, earlier: list | None = None) -> str:
     a little while ago, which stay on the list so that nothing he said looks wrong."""
     words = [w for w in re.findall(r"[a-z0-9]{3,}", text.lower())
              if w not in {"the", "play", "some", "music", "tune", "song", "can",
-                          "you", "something", "put", "another", "please", "sid"}]
+                          "you", "something", "put", "another", "please", "sid", "else"}]
     paths = sorted(tunes)
     matches = [p for p in paths if words and all(w in p.lower() for w in words)]
     if not matches and words:
