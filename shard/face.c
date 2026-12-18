@@ -327,7 +327,7 @@ static void animate(void)
 
     if (style && drawn != now) {    /* at most once a jiffy */
         drawn = now;
-        if (rain_ticks >= (asleep ? 5 : 2)) {
+        if (rain_ticks >= 2) {              /* the same speed asleep or awake */
             rain_ticks = 0;
             rain_step(theme);
         }
