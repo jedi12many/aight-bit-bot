@@ -337,6 +337,7 @@ def main() -> None:
                         break
                     send(mood, pcm if more else LEAD + pcm, more, fx)
                     if (brain and brain.plays and brain.plays[-1] != "STOP" and not job
+                            and not music.native(brain.plays[-1])
                             and music_mode != "ultimate"):
                         job = music.message_later(brain.plays[-1])  # while he talks
                     if not more:
@@ -352,7 +353,8 @@ def main() -> None:
                     following, ahead = False, None
                     if ears:
                         ears.music(0)
-                elif brain and brain.plays and music_mode == "ultimate":
+                elif brain and brain.plays and (music_mode == "ultimate"
+                                                or music.native(brain.plays[-1])):
                     # the c64 takes a little longer over speech than the sums say, so pad it
                     music_later(brain.plays[-1], seconds * 1.15 + float(
                         os.environ.get("MUSIC_DELAY", "3")))

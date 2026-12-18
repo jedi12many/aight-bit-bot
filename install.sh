@@ -83,6 +83,8 @@ LOCATION=$place
 #MUSIC_MODE=facey
 # how much of a tune to play, in seconds
 #MUSIC_SECONDS=180
+# 0 to leave out the .prg music programs found in folders with music or sid in their name
+#MUSIC_PRG=1
 # 0 to stop after one tune instead of carrying on with the next
 #MUSIC_AUTOPLAY=1
 # only with MUSIC_MODE=ultimate: how long before facey returns (minutes), and

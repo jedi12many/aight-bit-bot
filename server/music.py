@@ -65,8 +65,20 @@ def _entries(ftp: ftplib.FTP, path: str) -> list[tuple[str, bool]]:
     return [(n, d) for n, d in found if n not in (".", "..")]
 
 
+def native(path: str) -> bool:
+    """A program (.prg) that plays its own music on the Ultimate, which facey cannot
+    draw: it takes over the screen for a few minutes instead."""
+    return path.lower().endswith(".prg")
+
+
+def _music_folder(folder: str) -> bool:
+    """Programs are only taken from folders that look like music, not every game."""
+    return os.environ.get("MUSIC_PRG", "1") != "0" and any(
+        w in folder.lower() for w in ("music", "sid"))
+
+
 def scan(ftp: ftplib.FTP, root: str) -> list[str]:
-    """Every .sid under root."""
+    """Every .sid under root, and the .prg files in folders that look like music."""
     found: list[str] = []
     deadline = time.monotonic() + MAX_SECONDS
     todo = [(root.rstrip("/") or "", 0)]
@@ -80,7 +92,8 @@ def scan(ftp: ftplib.FTP, root: str) -> list[str]:
             path = f"{folder}/{name}"
             if is_folder and depth < MAX_DEPTH:
                 todo.append((path, depth + 1))
-            elif not is_folder and name.lower().endswith(".sid"):
+            elif not is_folder and (name.lower().endswith(".sid") or (
+                    name.lower().endswith(".prg") and _music_folder(folder))):
                 found.append(path)
     return sorted(found)
 
@@ -120,6 +133,8 @@ def message(path: str) -> bytes:
     25 SID registers for each frame."""
     import sidrender
     seconds = float(os.environ.get("MUSIC_SECONDS", "180"))
+    if native(path):
+        raise RuntimeError(f"{title(path)} is a program that plays its own music")
     data = fetch(path)
     key = hashlib.sha1(data + str(seconds).encode()).hexdigest()
     cached = CACHE / f"{key}.bin"
@@ -194,7 +209,8 @@ def remember(path: str) -> None:
 def pick_next(current: str) -> str:
     """What plays after a tune that runs out: not what played lately, mostly new to
     him, a favourite now and then; empty when there is nothing else."""
-    every = known() - {current} or known()      # a collection of one plays it again
+    every = {p for p in known() if not native(p)}
+    every = every - {current} or every      # a collection of one plays it again
     pool = every - set(RECENT[-8:]) or every
     if not pool:
         return ""
@@ -219,7 +235,7 @@ def probe_all(pause: float = 0.5) -> None:
         done = set(CHECKED.read_text(encoding="utf-8").split("\n"))
     except OSError:
         done = set()
-    todo = sorted(known() - done)
+    todo = sorted(p for p in known() - done if not native(p))
     if todo:
         print(f"checking {len(todo)} tunes in the background")
     for path in todo:
@@ -258,7 +274,7 @@ def add_favourite(path: str) -> bool:
 def title(path: str) -> str:
     """A tune's path as words: .../Hubbard_Rob/Commando.sid -> Commando (Hubbard Rob)."""
     parts = path.rsplit("/", 2)
-    name = parts[-1].removesuffix(".sid").removesuffix(".SID")
+    name = re.sub(r"\.(sid|prg)$", "", parts[-1], flags=re.IGNORECASE)
     by = parts[-2] if len(parts) > 2 else ""
     return f"{name} ({by})".replace("_", " ") if by else name.replace("_", " ")
 
@@ -314,6 +330,10 @@ def prompt(text: str, tunes: set, earlier: list | None = None) -> str:
     if NOW:
         out += f"Playing now: {NOW}\n"
     fav = set(favourites())
+    if any(native(p) for p in seen):
+        out += ("Paths ending in .prg are programs that play their own music: the screen"
+                " is theirs for a few minutes and your face is gone while they run, so"
+                " pick one only when asked for it by name or when it is clearly wanted.\n")
     out += "\n".join(("* " if p in fav else "  ") + p for p in seen) + "\n"
     return out
 
@@ -324,8 +344,9 @@ def play(path: str) -> None:
     if not c64:
         raise RuntimeError("C64U_IP is not set")
     secret = launch.password()
+    runner = "run_prg" if native(path) else "sidplay"
     request = urllib.request.Request(
-        f"http://{c64}/v1/runners:sidplay?file={urllib.parse.quote(path, safe='/')}",
+        f"http://{c64}/v1/runners:{runner}?file={urllib.parse.quote(path, safe='/')}",
         method="PUT", headers={"X-Password": secret} if secret else {})
     try:
         with urllib.request.urlopen(request, timeout=10) as reply:
