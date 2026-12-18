@@ -261,10 +261,19 @@ def prompt(text: str, tunes: set, earlier: list | None = None) -> str:
     matches = [p for p in paths if words and all(w in p.lower() for w in words)]
     if not matches and words:
         matches = [p for p in paths if any(w in p.lower() for w in words)]
-    chosen = ((earlier or []) + favourites() + random.sample(matches, min(len(matches), 25))
+    # his favourites are a few of the choices, not the first and most of them, unless
+    # the speaker asks for them
+    liked = favourites()
+    if not re.search(r"\bfavou?rites?\b|\bfavs?\b", text.lower()):
+        liked = random.sample(liked, min(len(liked), 3))
+    chosen = (liked + random.sample(matches, min(len(matches), 25))
               + random.sample(paths, min(len(paths), 25)))
     seen: list[str] = []
     for p in chosen:
+        if p in tunes and p not in seen:
+            seen.append(p)
+    random.shuffle(seen)                # the order must not favour anything
+    for p in reversed(earlier or []):   # what he picked lately stays on the list
         if p in tunes and p not in seen:
             seen.append(p)
     if os.environ.get("MUSIC_MODE", "facey") == "ultimate":
@@ -278,8 +287,11 @@ def prompt(text: str, tunes: set, earlier: list | None = None) -> str:
            " and say its name and composer in a few words. Never read paths aloud and"
            " only say you are playing something if you include the line. " + where +
            " To stop the music without playing another, begin with the line PLAY: STOP."
-           " The speaker's favourites are marked with *. Tunes you chose earlier in the"
-           " conversation are still on the list. Never apologise for an earlier choice.\n")
+           " The speaker's favourites are marked with *: a treat now and then, about one"
+           " pick in five, unless they ask for a favourite; otherwise choose freely and"
+           " widely from the whole list, not the marked ones by habit. Tunes you chose"
+           " earlier in the conversation are still on the list. Never apologise for an"
+           " earlier choice.\n")
     if NOW:
         out += f"Playing now: {NOW}\n"
     fav = set(favourites())
