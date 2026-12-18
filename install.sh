@@ -72,6 +72,8 @@ LOCATION=$place
 #MUSIC_MODE=facey
 # how much of a tune to play, in seconds
 #MUSIC_SECONDS=180
+# 0 to stop after one tune instead of carrying on with the next
+#MUSIC_AUTOPLAY=1
 # only with MUSIC_MODE=ultimate: how long before facey returns (minutes), and
 # seconds to wait after he finishes speaking before the tune starts (raise it
 # if the tune cuts in on him)

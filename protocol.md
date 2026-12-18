@@ -14,7 +14,7 @@ One message per sentence, server to C64. Integers are little-endian.
 
 ## C64 to server
 
-Single bytes: `T` start listening, `S` stop and answer, `P` next character, `N` pick a different tune (the server asks the character to play something else).
+Single bytes: `T` start listening, `S` stop and answer, `P` next character, `N` pick a different tune (the server asks the character to play something else), `E` the tune ran out by itself (not when stopped or replaced); the server then sends the next tune, which it prepared while the last one played, unless `MUSIC_AUTOPLAY=0` or the music was stopped.
 
 ## Music (server to C64)
 

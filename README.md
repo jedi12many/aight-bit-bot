@@ -150,7 +150,7 @@ Delete `unplayable.txt` and `checked.txt` to have them looked at again.
 Needs at least 2 MB of REU. Not every tune can be played this way: RSID files, tunes for
 two SID chips, tunes that run faster than the screen (multi-speed) and ones that wait on
 the raster are refused, and Monty says so. Tunes that play samples through the volume
-register will sound wrong. `MUSIC_SECONDS` (default 180) is how much of a tune plays,
+register will sound wrong. Once a tune has been asked for, the next one follows when it ends (a different one, mostly new to him, a favourite now and then) until you press a key or ask him to stop; set `MUSIC_AUTOPLAY=0` to play one tune only. `MUSIC_SECONDS` (default 180) is how much of a tune plays,
 with a fade at the end.
 
 To use the Ultimate's own player instead, which takes over the machine (facey comes back

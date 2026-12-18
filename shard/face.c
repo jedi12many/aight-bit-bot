@@ -77,7 +77,7 @@ static uint8_t volume = UA_VOLUME_MAX;
 static uint16_t idle;
 static uint8_t style;               /* 0: facey64, 1: facey77 */
 static uint8_t waiting, linger, rain_ticks, fade_ticks, drawn;
-static uint8_t music_was, music_style;   /* music_style: facey77 was on, and comes back */
+static uint8_t music_was, music_style, music_cut;   /* music_cut: stopped by us, not run out */   /* music_style: facey77 was on, and comes back */
 static uint16_t reu_banks;
 
 static int check(const char *step, uint8_t err)
@@ -231,6 +231,7 @@ static void play(void)
 static void status(const char *text);
 static void apply_theme(void);
 static void set_style(uint8_t which);
+static void tell_server(uint8_t byte);
 
 static void animate(void)
 {
@@ -240,6 +241,8 @@ static void animate(void)
     if (music_was && !music_on) {       /* the tune ended, or a key stopped it */
         music_was = 0;
         now_has = 0;
+        if (!music_cut)
+            tell_server(0x45);          /* ascii "E": it ran out, so the server may go on */
         dance_end();
         if (music_style) {              /* the rain returns */
             music_style = 0;
@@ -413,6 +416,7 @@ static int command(char key)
 {
     stir();
     if (music_on && key != ' ' && key != '+' && key != '-' && key != 'v' && key != 'l' && key != 'u' && key != 'n') {
+        music_cut = 1;
         music_stop();               /* any other key ends the music */
         return 1;
     }
@@ -545,6 +549,7 @@ static int receive_music(void)
         return 0;
     count = info[0] | ((uint16_t)info[1] << 8);
     total = (uint32_t)count * 25;
+    music_cut = 1;
     music_stop();                   /* never write over what is being played */
     if (listening || !count || count > MUSIC_MAX || reu_banks < MUSIC_BANKS) {
         if (!listening)
@@ -574,6 +579,7 @@ static int receive_music(void)
     /* a 50 hz tune on a 60 hz machine: let every sixth interrupt go by */
     music_skip = (!PAL && info[2] <= 50) ? 6 : 0;
     music_start();
+    music_cut = 0;
     music_was = 1;
     if (style) {                        /* the dance has the plain screen: rain would bury it */
         music_style = 1;
@@ -628,6 +634,7 @@ static int receive_message(void)
     if (header[0] == 0x41 && header[1] == 0x4e)     /* ascii "AN": what is playing */
         return receive_now();
     if (header[0] == 0x41 && header[1] == 0x58) {   /* ascii "AX": stop the music */
+        music_cut = 1;
         music_stop();
         return 1;
     }

@@ -122,7 +122,7 @@ def split_tags(line: str) -> tuple[int | None, int, str]:
     return mood, fx, line
 
 
-TALK, DONE, NEXT, ANOTHER = b"T", b"S", b"P", b"N"      # sent by the C64
+TALK, DONE, NEXT, ANOTHER, ENDED = b"T", b"S", b"P", b"N", b"E"      # sent by the C64
 
 
 def make_ears():
@@ -223,6 +223,9 @@ def main() -> None:
             t.start()
 
         last_now = None
+        autoplay = os.environ.get("MUSIC_AUTOPLAY", "1") != "0" and music_mode != "ultimate"
+        following = False               # a tune was asked for, and not stopped
+        ahead = None                    # (path, job) of what plays when this one runs out
 
         def show_who() -> None:
             """Tell facey which character is active, for its screen."""
@@ -255,6 +258,9 @@ def main() -> None:
             """Prepare a tune and send it; facey starts it once he has finished
             speaking, and keeps running while it plays."""
             started = time.monotonic()
+            nonlocal ahead
+            if ahead and ahead[1] is not job:
+                ahead[1].cancel()       # a tune asked for now comes before the next
             tried: list = []
             while True:
                 try:
@@ -281,7 +287,14 @@ def main() -> None:
                 drop()
                 return
             music.NOW = path
+            music.remember(path)
             show_now(True)
+            nonlocal following
+            following = True
+            ahead = None
+            if autoplay:                # get the next one ready while this plays
+                if nxt := music.pick_next(path):
+                    ahead = (nxt, music.message_later(nxt))
             print(f"sent {music.title(path)}: {len(data) // 1024} kb, "
                   f"ready in {time.monotonic() - started:.1f}s")
 
@@ -305,7 +318,7 @@ def main() -> None:
                 drop()
 
         def respond(line: str, heard: bool = False) -> None:
-            nonlocal last_now
+            nonlocal last_now, following, ahead
             start = time.monotonic()
             try:
                 more = False
@@ -328,6 +341,7 @@ def main() -> None:
                         client.sendall(b"AX")
                     cancel_timers()
                     last_now = None
+                    following, ahead = False, None
                 elif brain and brain.plays and music_mode == "ultimate":
                     # the c64 takes a little longer over speech than the sums say, so pad it
                     music_later(brain.plays[-1], seconds * 1.15 + float(
@@ -411,6 +425,12 @@ def main() -> None:
                             switch()
                         elif k == ANOTHER:      # the button for a different tune
                             respond("Play something else.", heard=True)
+                        elif k == ENDED:        # the tune ran out: on to the next
+                            if following and ahead:
+                                path, job = ahead
+                                ahead = None
+                                print("the tune ended; on to the next")
+                                send_tune(path, job)
                         elif not ears:
                             if k == DONE:
                                 send(0, b"")

@@ -35,6 +35,7 @@ INDEX = HOME / "sids.txt"               # one path a line
 FAVOURITES = HOME / "favourites.txt"    # one path a line
 MAX_FILES, MAX_DEPTH, MAX_SECONDS = 40000, 8, 600
 NOW = ""                                # what is playing, as a path
+RECENT: list = []                       # what has played lately, oldest first
 PROBLEM = ""                            # why the last tune could not be played
 UNPLAYABLE = HOME / "unplayable.txt"    # path, a tab, why: tunes that cannot be played this way
 CHECKED = HOME / "checked.txt"          # tunes known to render
@@ -183,6 +184,24 @@ def known() -> set:
     except OSError:
         return set()
     return every - set(bad())
+
+
+def remember(path: str) -> None:
+    RECENT.append(path)
+    del RECENT[:-12]
+
+
+def pick_next(current: str) -> str:
+    """What plays after a tune that runs out: not what played lately, mostly new to
+    him, a favourite now and then; empty when there is nothing else."""
+    every = known() - {current} or known()      # a collection of one plays it again
+    pool = every - set(RECENT[-8:]) or every
+    if not pool:
+        return ""
+    liked = [p for p in favourites() if p in pool]
+    if liked and random.random() < 0.2:
+        return random.choice(liked)
+    return random.choice(sorted(pool))
 
 
 def alternative(tried: list) -> str:
