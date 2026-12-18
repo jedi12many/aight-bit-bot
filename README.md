@@ -51,6 +51,8 @@ microphone is set up, space on the C64 records you and the character says it bac
 
 ## Make your own characters
 
+Three come with it: the tenant, Monty and Juno (a bright, playful woman with the `en_US-amy-medium` voice, which `install.sh` downloads).
+
 | Command | Does |
 |---|---|
 | `bot new pirate` | create a character from a template |

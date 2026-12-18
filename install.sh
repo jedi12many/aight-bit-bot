@@ -46,6 +46,13 @@ if [[ ! -f "$data/voices/$voice.onnx" ]]; then
     fi
 fi
 
+# the voice of the bundled character Juno; a failed download only costs her voice
+extra=en_US-amy-medium
+if [[ ! -f "$data/voices/$extra.onnx" ]]; then
+    .venv/bin/python -m piper.download_voices "$extra" --data-dir "$data/voices" \
+        || echo "could not fetch $extra; fetch it later with: bot voice $extra"
+fi
+
 if [[ ! -f "$data/config" ]]; then
     read -rp "C64 Ultimate IP address [10.0.0.89]: " ip
     while [[ " $(hostname -I) " == *" ${ip:-10.0.0.89} "* ]]; do
