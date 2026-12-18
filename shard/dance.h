@@ -409,7 +409,7 @@ static void tank_enter(void)
         fs_dir[i] = (i >> 1) & 1;
         fs_x[i] = 4 + i * 5;
         fs_y[i] = 2 + i * 2;
-        fs_wait[i] = 2 + (i & 1);
+        fs_wait[i] = 7 + 2 * (i & 1);               /* a cell every 7 to 9 steps */
         fs_cnt[i] = 0;
         fish_draw(i, 0);
     }
@@ -419,7 +419,7 @@ static void tank_enter(void)
 
 static void tank_step(uint8_t note, uint8_t loud)
 {
-    static uint8_t v, i, w, x;
+    static uint8_t v, i, w, x, rise;
 
     if (d_dart)
         --d_dart;
@@ -429,19 +429,20 @@ static void tank_step(uint8_t note, uint8_t loud)
                 fish_move(v);
                 fish_move(v);
                 fish_move(v + 3);
-                d_dart = 4;
+                d_dart = 12;
             }
             x = (uint8_t)(((uint16_t)d_hi[v] * 5) >> 5);
             bubble(x > 39 ? 39 : x);
         }
     for (i = 0; i < FISH; ++i) {
-        w = fs_wait[i] > (loud >> 7) ? fs_wait[i] - (loud >> 7) : 1;
+        w = fs_wait[i] - (loud >> 6 > 2 ? 2 : loud >> 6);   /* a little quicker when loud */
         if (++fs_cnt[i] >= w) {
             fs_cnt[i] = 0;
             fish_move(i);
         }
     }
-    for (i = 0; i < BUBS; ++i)
+    rise = (rise + 1) & 3;                      /* bubbles rise every fourth step */
+    for (i = 0; i < BUBS && !rise; ++i)
         if (bb_y[i]) {
             cell(bb_x[i], bb_y[i], 32, 0);
             if (--bb_y[i]) {
