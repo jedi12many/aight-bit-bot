@@ -77,7 +77,7 @@ static uint8_t volume = UA_VOLUME_MAX;
 static uint16_t idle;
 static uint8_t style;               /* 0: facey64, 1: facey77 */
 static uint8_t waiting, linger, rain_ticks, fade_ticks, drawn;
-static uint8_t music_was;
+static uint8_t music_was, music_style;   /* music_style: facey77 was on, and comes back */
 static uint16_t reu_banks;
 
 static int check(const char *step, uint8_t err)
@@ -222,6 +222,7 @@ static void play(void)
 /* called constantly; does its work once per elapsed jiffy (1/60 s) */
 static void status(const char *text);
 static void apply_theme(void);
+static void set_style(uint8_t which);
 
 static void animate(void)
 {
@@ -232,7 +233,12 @@ static void animate(void)
         music_was = 0;
         now_has = 0;
         dance_end();
-        apply_theme();
+        if (music_style) {              /* the rain returns */
+            music_style = 0;
+            set_style(1);
+        } else {
+            apply_theme();
+        }
         status("");
         show_now();                     /* which clears the line */
     }
@@ -276,7 +282,7 @@ static void animate(void)
             ++rain_ticks;
             /* the face surfaces to speak, half shows while it listens */
             if (++fade_ticks >= 2) {
-                uint8_t want = talking || linger || music_on ? 16 : listening || waiting ? 7 : 0;
+                uint8_t want = talking || linger ? 16 : listening || waiting ? 7 : 0;
 
                 fade_ticks = 0;
                 if (reveal < want)
@@ -310,9 +316,9 @@ static void animate(void)
 
     if (style && drawn != now) {    /* at most once a jiffy */
         drawn = now;
-        if (rain_ticks >= (asleep ? 5 : music_on ? 4 : 2)) {
+        if (rain_ticks >= (asleep ? 5 : 2)) {
             rain_ticks = 0;
-            rain_step(music_on && d_mode ? RAIN_DIM : theme);
+            rain_step(theme);
         }
         compose();
     }
@@ -423,8 +429,6 @@ static int command(char key)
         dance_egg(key == 'l' ? 1 : 2);
     if (key == 'm') {
         set_style(!style);
-        if (music_on)
-            dance_begin(style);
     }
     if (key == 'c') {
         theme = (theme + 1) % THEMES;
@@ -563,6 +567,10 @@ static int receive_music(void)
     music_skip = (!PAL && info[2] <= 50) ? 6 : 0;
     music_start();
     music_was = 1;
+    if (style) {                        /* the dance has the plain screen: rain would bury it */
+        music_style = 1;
+        set_style(0);
+    }
     dance_begin(style);
     status("n new tune, v scene, other keys stop");
     return 1;

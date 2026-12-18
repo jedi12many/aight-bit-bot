@@ -113,7 +113,8 @@ smaller the folder, the faster the scan), then `bot sids`. After that:
 - Space talks to him as usual. The music goes quiet while you hold the floor, so the
   microphone hears you rather than the speaker, and comes back when you finish.
 
-While a tune plays the face steps aside (it comes back while you talk to Monty, and
+While a tune plays (in facey77 the rain stops for the duration and comes back when the
+tune ends) the face steps aside (it comes back while you talk to Monty, and
 goes again after a few quiet seconds) and the screen dances to the music instead. Press
 `v` to change scene:
 
