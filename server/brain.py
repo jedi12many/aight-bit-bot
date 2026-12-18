@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 
 import characters
+import compose
 import music
 from config import HOME
 
@@ -102,6 +103,11 @@ def spoken(piece: str, found: set, plays: list | None = None) -> str:
     """Act on SHOW: and PLAY: lines and take them out of what is said."""
     for path in PLAY.findall(piece):
         path = path.strip().strip("`'\" ")
+        if path.upper().startswith("COMPOSE"):         # a new piece, written while he speaks
+            brief = path[7:].lstrip(" :-").strip()
+            if plays is not None and brief:
+                plays.append(compose.reserve(brief))
+            continue
         if path.upper() == "STOP":
             if plays is not None:
                 plays.append("STOP")        # the server stops the music
@@ -176,7 +182,7 @@ class Brain:
             body["system"] += f"\nThe speaker lives in {place}."
         self.plays = []
         tunes = music.known()
-        if tunes:
+        if tunes or os.environ.get("MUSIC_MODE", "facey") != "ultimate":
             body["system"] += music.prompt(text, tunes, self.played())
             if music.PROBLEM:
                 body["system"] += (f"\nThe tune you chose last could not be played: "

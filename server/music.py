@@ -28,6 +28,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import compose
 import config
 from config import HOME
 
@@ -133,6 +134,8 @@ def message(path: str) -> bytes:
     25 SID registers for each frame."""
     import sidrender
     seconds = float(os.environ.get("MUSIC_SECONDS", "180"))
+    if compose.is_composed(path):
+        return compose.make(path)
     if native(path):
         raise RuntimeError(f"{title(path)} is a program that plays its own music")
     data = fetch(path)
@@ -198,7 +201,7 @@ def known() -> set:
         every = set(INDEX.read_text(encoding="utf-8").split("\n")) - {""}
     except OSError:
         return set()
-    return every - set(bad())
+    return (every - set(bad())) | set(compose.saved())
 
 
 def remember(path: str) -> None:
@@ -235,7 +238,7 @@ def probe_all(pause: float = 0.5) -> None:
         done = set(CHECKED.read_text(encoding="utf-8").split("\n"))
     except OSError:
         done = set()
-    todo = sorted(p for p in known() - done if not native(p))
+    todo = sorted(p for p in known() - done if not native(p) and not compose.is_composed(p))
     if todo:
         print(f"checking {len(todo)} tunes in the background")
     for path in todo:
@@ -273,6 +276,8 @@ def add_favourite(path: str) -> bool:
 
 def title(path: str) -> str:
     """A tune's path as words: .../Hubbard_Rob/Commando.sid -> Commando (Hubbard Rob)."""
+    if compose.is_composed(path):
+        return compose.title(path)
     parts = path.rsplit("/", 2)
     name = re.sub(r"\.(sid|prg)$", "", parts[-1], flags=re.IGNORECASE)
     by = parts[-2] if len(parts) > 2 else ""
@@ -330,6 +335,16 @@ def prompt(text: str, tunes: set, earlier: list | None = None) -> str:
     if NOW:
         out += f"Playing now: {NOW}\n"
     fav = set(favourites())
+    if os.environ.get("MUSIC_MODE", "facey") != "ultimate":
+        out += ("You can also write an original piece for the speaker, when they ask you to"
+                " compose, write or make up music: begin your reply with a line reading"
+                " PLAY: COMPOSE followed, on the same line, by a short brief for the"
+                " composer: the mood, the subject, the style, and the tempo if it matters."
+                " For example: PLAY: COMPOSE a bouncy major-key chiptune about catching a"
+                " big fish, fast. Say in a few words that you are writing it (it takes up"
+                " to a minute), and never put notes in your reply. Pieces written before"
+                " appear in the list below as COMPOSED/ paths: play one with PLAY: and its"
+                " path, as for any tune.\n")
     if any(native(p) for p in seen):
         out += ("Paths ending in .prg are programs that play their own music: the screen"
                 " is theirs for a few minutes and your face is gone while they run, so"
