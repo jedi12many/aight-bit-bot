@@ -86,7 +86,7 @@ describes who it is (used when there is an API key). `bot restart`, then press
 | f | try the effects |
 | s | SID sounds on or off |
 | n | ask Monty for a different tune (any time; he picks one and says what it is) |
-| v | while music plays: the next scene (rainbow, fireflies, aquarium) |
+| v | while music plays: the next scene (rainbow, SID screen, aquarium) |
 | l, u | while music plays: the leprechaun, the unicorn |
 | h | quiet hum, to keep sleepy speakers awake |
 | r | replay |
@@ -124,7 +124,7 @@ goes again after a few quiet seconds) and the screen dances to the music instead
   (rare, and never twice in four minutes) a leprechaun pops up with his pot of gold and
   runs away; once in a long while a unicorn gallops across trailing a rainbow instead.
   Press `l` or `u` to see them whenever you like.
-- **Fireflies:** every note lights one, where its pitch says, and they glow, drift and fade.
+- **SID screen:** the chip's registers, live. For each of the three voices: the nearest note and its frequency, which waveforms are on (triangle, saw, pulse, noise), gate, ring and sync, the attack/decay/sustain/release, the pulse width and a level bar; then the filter (mode, which voices pass through it, cutoff, resonance) and the volume, all in hex. Tunes with two SID chips are not supported, so it always says one.
 - **Aquarium:** fish swim, dart on the notes and speed up when it is loud; bubbles rise.
 
 A line under the picture shows what is playing: a heart (red when the tune is one of
