@@ -219,6 +219,24 @@ def main() -> None:
             timers.append(t)
             t.start()
 
+        last_now = None
+
+        def show_now(force: bool = False) -> None:
+            """Have facey show what is playing and whether it is a favourite, when
+            that is news to it."""
+            nonlocal last_now
+            path = music.NOW
+            if not client or not path or music_mode == "ultimate":
+                return
+            state = (path, path in music.favourites())
+            if state == last_now and not force:
+                return
+            try:
+                client.sendall(music.now_message(path))
+                last_now = state
+            except OSError:
+                pass
+
         def send_tune(path: str, job=None) -> None:
             """Prepare a tune and send it; facey starts it once he has finished
             speaking, and keeps running while it plays."""
@@ -239,6 +257,7 @@ def main() -> None:
                 drop()
                 return
             music.NOW = path
+            show_now(True)
             print(f"sent {music.title(path)}: {len(data) // 1024} kb, "
                   f"ready in {time.monotonic() - started:.1f}s")
 
@@ -262,6 +281,7 @@ def main() -> None:
                 drop()
 
         def respond(line: str, heard: bool = False) -> None:
+            nonlocal last_now
             start = time.monotonic()
             try:
                 more = False
@@ -283,12 +303,15 @@ def main() -> None:
                     if client and music_mode != "ultimate":
                         client.sendall(b"AX")
                     cancel_timers()
+                    last_now = None
                 elif brain and brain.plays and music_mode == "ultimate":
                     # the c64 takes a little longer over speech than the sums say, so pad it
                     music_later(brain.plays[-1], seconds * 1.15 + float(
                         os.environ.get("MUSIC_DELAY", "3")))
                 elif brain and brain.plays:
                     send_tune(brain.plays[-1], job)
+                else:
+                    show_now()          # perhaps it was just made a favourite
             except (RuntimeError, OSError, subprocess.CalledProcessError) as e:
                 print(f"error: {e}")
                 if heard:

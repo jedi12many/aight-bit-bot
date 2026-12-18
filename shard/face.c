@@ -176,6 +176,25 @@ static void stir(void)
     }
 }
 
+/* the title facey was sent for the tune that is playing, on row 22: a heart
+ * (red for a favourite, grey for one that is not) and then its name */
+static char now_title[40];
+static uint8_t now_has, now_fav;
+
+static void show_now(void)
+{
+    uint8_t old;
+
+    cclearxy(0, 22, 40);
+    if (!music_on || !now_has)
+        return;
+    *(uint8_t *)(0x0400 + 22 * 40) = 83;        /* a heart, in the screen's own codes */
+    *(uint8_t *)(0xd800 + 22 * 40) = now_fav ? 10 : 11;
+    old = textcolor(1);
+    cputsxy(2, 22, now_title);
+    textcolor(old);
+}
+
 /* dance.h's windows onto the machine */
 #define dance_border(c) bordercolor(c)
 #define dance_border_rest() bordercolor(style ? 0 : border[theme])
@@ -211,9 +230,11 @@ static void animate(void)
 
     if (music_was && !music_on) {       /* the tune ended, or a key stopped it */
         music_was = 0;
+        now_has = 0;
         dance_end();
         apply_theme();
         status("");
+        show_now();                     /* which clears the line */
     }
     while (last != now) {
         ++last;
@@ -495,6 +516,8 @@ static int receive_music(void)
     uint16_t count, got;
     uint32_t total, done = 0;
 
+    now_has = 0;                        /* the title comes after the tune */
+
     if (!receive_into(info, sizeof(info)))
         return 0;
     count = info[0] | ((uint16_t)info[1] << 8);
@@ -534,6 +557,21 @@ static int receive_music(void)
     return 1;
 }
 
+static int receive_now(void)
+{
+    if (!receive_into(header + 2, 2))
+        return 0;
+    now_fav = header[2] & 1;
+    if (header[3] > 37 || (header[3] && !receive_into((uint8_t *)now_title, header[3]))) {
+        check("bad header", ULTIMATE_ERR_PROTOCOL);
+        return 0;
+    }
+    now_title[header[3]] = 0;
+    now_has = 1;
+    show_now();
+    return 1;
+}
+
 static int receive_message(void)
 {
     uint16_t got, rate, count;
@@ -544,6 +582,8 @@ static int receive_message(void)
         return 0;
     if (header[0] == 0x41 && header[1] == 0x4d)     /* ascii "AM" */
         return receive_music();
+    if (header[0] == 0x41 && header[1] == 0x4e)     /* ascii "AN": what is playing */
+        return receive_now();
     if (header[0] == 0x41 && header[1] == 0x58) {   /* ascii "AX": stop the music */
         music_stop();
         return 1;

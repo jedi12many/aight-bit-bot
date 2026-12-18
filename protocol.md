@@ -33,4 +33,8 @@ tune on a 60 Hz machine skips every sixth interrupt. Any key other than space, `
 `u` stops it (`v` changes the dance scene). The server makes the frames by running the tune in an emulator
 (`server/sidrender.py`).
 
+`AN` is sent right after `AM`, and again when the tune is made a favourite: `"AN"`,
+a flag byte (1 for a favourite), the title's length (at most 37), then the title in
+ASCII. The C64 shows it on row 22 while music plays.
+
 `AX` (two bytes, no body) stops the music.

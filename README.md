@@ -124,6 +124,10 @@ goes again after a few quiet seconds) and the screen dances to the music instead
 - **Fireflies:** every note lights one, where its pitch says, and they glow, drift and fade.
 - **Aquarium:** fish swim, dart on the notes and speed up when it is loud; bubbles rise.
 
+A line under the picture shows what is playing: a heart (red when the tune is one of
+your favourites, grey when it is not) and the title. Say "add this to my favourites" and
+the heart turns red once he has finished answering.
+
 The border flashes on drums and bass. It is all drawn from the same register frames
 that drive the SID, thirty times a second, and costs well under half a frame, so the
 music never waits on it.

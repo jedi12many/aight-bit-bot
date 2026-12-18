@@ -175,6 +175,13 @@ def title(path: str) -> str:
     return f"{name} ({by})".replace("_", " ") if by else name.replace("_", " ")
 
 
+def now_message(path: str) -> bytes:
+    """What facey is sent to show on its screen: "AN", a flag byte (1 when the tune
+    is a favourite), the length of the title, then the title in plain ASCII."""
+    text = "".join(c if " " <= c < "\x7f" else "?" for c in title(path))[:37]
+    return b"AN" + bytes([1 if path in favourites() else 0, len(text)]) + text.encode("ascii")
+
+
 def prompt(text: str, tunes: set) -> str:
     """What the character is told about the music on offer."""
     words = [w for w in re.findall(r"[a-z0-9]{3,}", text.lower())
