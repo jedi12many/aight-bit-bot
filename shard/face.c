@@ -178,7 +178,7 @@ static void stir(void)
 
 /* the title facey was sent for the tune that is playing, on row 22: a heart
  * (red for a favourite, grey for one that is not) and then its name */
-static char now_title[40];
+static char now_title[40], who[24];
 static uint8_t now_has, now_fav;
 
 static void show_now(void)
@@ -186,8 +186,16 @@ static void show_now(void)
     uint8_t old;
 
     cclearxy(0, 22, 40);
-    if (!music_on || !now_has)
+    if (!music_on || !now_has) {         /* no tune: say who is listening */
+        if (who[0]) {
+            old = textcolor(12);
+            cputsxy(2, 22, "talking to");
+            textcolor(1);
+            cputsxy(13, 22, who);
+            textcolor(old);
+        }
         return;
+    }
     *(uint8_t *)(0x0400 + 22 * 40) = 83;        /* a heart, in the screen's own codes */
     *(uint8_t *)(0xd800 + 22 * 40) = now_fav ? 10 : 11;
     old = textcolor(1);
@@ -576,6 +584,20 @@ static int receive_music(void)
     return 1;
 }
 
+/* "AC", the length of its name, then the name: which character is active */
+static int receive_who(void)
+{
+    if (!receive_into(header + 2, 1))
+        return 0;
+    if (header[2] > 20 || (header[2] && !receive_into((uint8_t *)who, header[2]))) {
+        check("bad header", ULTIMATE_ERR_PROTOCOL);
+        return 0;
+    }
+    who[header[2]] = 0;
+    show_now();                         /* which shows it unless a tune is playing */
+    return 1;
+}
+
 static int receive_now(void)
 {
     if (!receive_into(header + 2, 2))
@@ -601,6 +623,8 @@ static int receive_message(void)
         return 0;
     if (header[0] == 0x41 && header[1] == 0x4d)     /* ascii "AM" */
         return receive_music();
+    if (header[0] == 0x41 && header[1] == 0x43)     /* ascii "AC": who is active */
+        return receive_who();
     if (header[0] == 0x41 && header[1] == 0x4e)     /* ascii "AN": what is playing */
         return receive_now();
     if (header[0] == 0x41 && header[1] == 0x58) {   /* ascii "AX": stop the music */

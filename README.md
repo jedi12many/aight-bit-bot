@@ -78,7 +78,7 @@ describes who it is (used when there is an API key). `bot restart`, then press
 | Key | Does |
 |---|---|
 | space | start and stop talking |
-| p | next character |
+| p | next character (the name shows under the picture: "talking to ...") |
 | c | colour theme: moods, green, amber, white (facey77: rain colour) |
 | m | makeover: facey64 or facey77 |
 | f | try the effects |

@@ -37,4 +37,8 @@ tune on a 60 Hz machine skips every sixth interrupt. Any key other than space, `
 a flag byte (1 for a favourite), the title's length (at most 37), then the title in
 ASCII. The C64 shows it on row 22 while music plays.
 
+`AC` tells the C64 which character is active: `"AC"`, the name's length (at most 20),
+then the name in ASCII. It is sent when the C64 connects and whenever the character
+changes, and shown on row 22 ("talking to NAME") when no tune is playing.
+
 `AX` (two bytes, no body) stops the music.

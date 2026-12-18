@@ -224,6 +224,17 @@ def main() -> None:
 
         last_now = None
 
+        def show_who() -> None:
+            """Tell facey which character is active, for its screen."""
+            if not client:
+                return
+            name = "".join(c if " " <= c < "\x7f" else "?"
+                           for c in (os.environ.get("PERSONA") or "tenant"))[:20]
+            try:
+                client.sendall(b"AC" + bytes([len(name)]) + name.encode("ascii"))
+            except OSError:
+                pass
+
         def show_now(force: bool = False) -> None:
             """Have facey show what is playing and whether it is a favourite, when
             that is news to it."""
@@ -344,6 +355,7 @@ def main() -> None:
                 brain.use(name)
             os.environ["PERSONA"] = name      # so its own voice settings apply
             print(f"now talking to {name}")
+            show_who()
             try:                        # a typed-style line, spoken as is
                 hello = f"/happy /sparkle {characters.hello(name)}"
                 for mood, fx, pcm in perform(hello, None):
@@ -382,6 +394,7 @@ def main() -> None:
                 client, addr = server.accept()
                 print(f"\nc64 connected from {addr[0]}\n{prompt}", end="",
                       flush=True)
+                show_who()
                 continue
 
             if client and client in ready:
