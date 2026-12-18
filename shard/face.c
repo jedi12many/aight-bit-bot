@@ -288,8 +288,8 @@ static void animate(void)
                 --linger;
         }
 
-        if (asleep)
-            continue;
+        if (asleep || (music_on && d_mode))
+            continue;                               /* and the dance has the screen */
         if ((age & 255) == 0)
             draw_eyes(mood, look, 1);               /* blink */
         else if ((age & 255) == 8)
@@ -310,9 +310,9 @@ static void animate(void)
 
     if (style && drawn != now) {    /* at most once a jiffy */
         drawn = now;
-        if (rain_ticks >= (asleep ? 5 : 2)) {
+        if (rain_ticks >= (asleep ? 5 : music_on ? 4 : 2)) {
             rain_ticks = 0;
-            rain_step(theme);
+            rain_step(music_on && d_mode ? RAIN_DIM : theme);
         }
         compose();
     }

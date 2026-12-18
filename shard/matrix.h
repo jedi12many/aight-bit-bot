@@ -23,9 +23,11 @@ static const uint16_t row_start[21] = {
 };
 
 /* head, body, tail for each colour theme: green, cyan, red, purple */
-static const uint8_t rain_colours[4][3] = {
-    { 1, 13, 5 }, { 1, 3, 6 }, { 1, 10, 2 }, { 1, 4, 6 }
+static const uint8_t rain_colours[5][3] = {
+    { 1, 13, 5 }, { 1, 3, 6 }, { 1, 10, 2 }, { 1, 4, 6 },
+    { 12, 11, 11 }                  /* dim grey: behind the dance, not competing with it */
 };
+#define RAIN_DIM 4
 /* face colour by mood, chosen to stand out from the rain */
 static const uint8_t neon[6] = { 3, 7, 14, 10, 1, 4 };
 
