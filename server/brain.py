@@ -20,7 +20,7 @@ from config import HOME
 
 URL = "https://api.anthropic.com/v1/messages"
 MODEL = os.environ.get("TENANT_MODEL", "claude-haiku-5-5")
-KEEP = 20                               # messages of history
+KEEP = 40                               # messages of history
 WEB = os.environ.get("WEB", "1") != "0"     # WEB=0 turns searching off
 SHOW = re.compile(r"SHOW:\s*(\S*)")
 PLAY = re.compile(r"PLAY:[ \t]*([^\n]*)")
@@ -42,9 +42,14 @@ RULES = """
 Your reply is spoken aloud through the machine.
 Start every reply with exactly one mood tag, then a space, then the words.
 Tags: /neutral /happy /sad /annoyed /surprised /thinking
-Use one or two short sentences, under 200 characters in total, in plain spoken
-English: no emoji, markdown, lists, code or stage directions. Let your mood
-carry over from the conversation instead of resetting each time.
+Keep replies short by default: one to three sentences, in plain spoken English,
+about the way a person talks in a chat. When the question needs more, such as an
+explanation, advice, a story, directions, or a real back and forth about
+something that matters to the speaker, take the room it needs: up to about eight
+sentences, and say something worth hearing rather than filler. Never pad, and
+never go on after the point is made. For every length: no emoji, markdown,
+lists, code or stage directions. Let your mood carry over from the conversation
+instead of resetting each time.
 Straight after the mood tag you may add one screen effect tag: /fireworks to
 celebrate, /hearts for affection, /sparkle for wonder, /glitch when baffled.
 Use them only when the moment really earns it.
