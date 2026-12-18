@@ -85,7 +85,7 @@ END
 # ---- the score ----
 
 def _words(text: str) -> list:
-    XX
+    return re.sub(r"([\[\]])", r" \1 ", text.replace("|", " ").replace(",", " ")).split()
 
 
 def _sequence(words: list, at: int = 0, nested: bool = False):

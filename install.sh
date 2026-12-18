@@ -85,6 +85,8 @@ LOCATION=$place
 #MUSIC_SECONDS=180
 # 0 to leave out the .prg music programs found in folders with music or sid in their name
 #MUSIC_PRG=1
+# the model that writes original music when asked (a stronger one writes better)
+#COMPOSE_MODEL=claude-sonnet-5-5
 # 0 to stop after one tune instead of carrying on with the next
 #MUSIC_AUTOPLAY=1
 # only with MUSIC_MODE=ultimate: how long before facey returns (minutes), and
