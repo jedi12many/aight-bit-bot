@@ -122,6 +122,17 @@ class Brain:
         HOME.mkdir(mode=0o700, exist_ok=True)
         self.use(os.environ.get("PERSONA") or "tenant")
 
+    def played(self) -> list:
+        """Tunes picked in the last several replies, newest last."""
+        out = []
+        for message in self.history[-20:]:
+            if message.get("role") == "assistant" and isinstance(message.get("content"), str):
+                for path in PLAY.findall(message["content"]):
+                    path = path.strip().strip("`'\" ")
+                    if path.upper() != "STOP":
+                        out.append(path)
+        return out[-6:]
+
     def use(self, name: str) -> None:
         """Become a character, with that character's own history."""
         if name not in characters.names():
@@ -161,7 +172,7 @@ class Brain:
         self.plays = []
         tunes = music.known()
         if tunes:
-            body["system"] += music.prompt(text, tunes)
+            body["system"] += music.prompt(text, tunes, self.played())
             if music.PROBLEM:
                 body["system"] += (f"\nThe tune you chose last could not be played: "
                                    f"{music.PROBLEM}. Say so in a few words and offer another.")

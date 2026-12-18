@@ -182,8 +182,9 @@ def now_message(path: str) -> bytes:
     return b"AN" + bytes([1 if path in favourites() else 0, len(text)]) + text.encode("ascii")
 
 
-def prompt(text: str, tunes: set) -> str:
-    """What the character is told about the music on offer."""
+def prompt(text: str, tunes: set, earlier: list | None = None) -> str:
+    """What the character is told about the music on offer. earlier: tunes he picked
+    a little while ago, which stay on the list so that nothing he said looks wrong."""
     words = [w for w in re.findall(r"[a-z0-9]{3,}", text.lower())
              if w not in {"the", "play", "some", "music", "tune", "song", "can",
                           "you", "something", "put", "another", "please", "sid"}]
@@ -191,7 +192,7 @@ def prompt(text: str, tunes: set) -> str:
     matches = [p for p in paths if words and all(w in p.lower() for w in words)]
     if not matches and words:
         matches = [p for p in paths if any(w in p.lower() for w in words)]
-    chosen = (favourites() + random.sample(matches, min(len(matches), 25))
+    chosen = ((earlier or []) + favourites() + random.sample(matches, min(len(matches), 25))
               + random.sample(paths, min(len(paths), 25)))
     seen: list[str] = []
     for p in chosen:
@@ -208,7 +209,8 @@ def prompt(text: str, tunes: set) -> str:
            " and say its name and composer in a few words. Never read paths aloud and"
            " only say you are playing something if you include the line. " + where +
            " To stop the music without playing another, begin with the line PLAY: STOP."
-           " The speaker's favourites are marked with *.\n")
+           " The speaker's favourites are marked with *. Tunes you chose earlier in the"
+           " conversation are still on the list. Never apologise for an earlier choice.\n")
     if NOW:
         out += f"Playing now: {NOW}\n"
     fav = set(favourites())
