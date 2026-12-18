@@ -36,6 +36,8 @@ FAVOURITES = HOME / "favourites.txt"    # one path a line
 MAX_FILES, MAX_DEPTH, MAX_SECONDS = 40000, 8, 600
 NOW = ""                                # what is playing, as a path
 PROBLEM = ""                            # why the last tune could not be played
+UNPLAYABLE = HOME / "unplayable.txt"    # path, a tab, why: tunes that cannot be played this way
+CHECKED = HOME / "checked.txt"          # tunes known to render
 CACHE = HOME / "rendered"
 _pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
@@ -127,9 +129,12 @@ def message(path: str) -> bytes:
     try:
         rate, regs = sidrender.render(data, seconds)
     except sidrender.Unsupported as e:
+        mark_bad(path, str(e))
         raise RuntimeError(f"{title(path)} can't be played this way: {e}") from e
     except Exception as e:              # a tune that trips the emulator
+        mark_bad(path, repr(e))
         raise RuntimeError(f"{title(path)} could not be prepared: {e!r}") from e
+    mark_ok(path)
     out = b"AM" + struct.pack("<HB", len(regs) // 25, rate) + regs
     try:
         CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -145,11 +150,75 @@ def message_later(path: str) -> concurrent.futures.Future:
     return _pool.submit(message, path)
 
 
-def known() -> set:
+def bad() -> dict:
+    """Tunes that failed: path -> why."""
     try:
-        return set(INDEX.read_text(encoding="utf-8").split("\n")) - {""}
+        lines = UNPLAYABLE.read_text(encoding="utf-8").split("\n")
+    except OSError:
+        return {}
+    return {a: b for a, _, b in (line.partition("\t") for line in lines) if a}
+
+
+def mark_bad(path: str, why: str) -> None:
+    """Remember it, so that he is not offered it again."""
+    try:
+        with UNPLAYABLE.open("a", encoding="utf-8") as f:
+            f.write(f"{path}\t{why.replace(chr(10), ' ')}\n")
+    except OSError:
+        pass
+
+
+def mark_ok(path: str) -> None:
+    try:
+        with CHECKED.open("a", encoding="utf-8") as f:
+            f.write(path + "\n")
+    except OSError:
+        pass
+
+
+def known() -> set:
+    """The tunes he may choose from: the whole index, less those that cannot be played."""
+    try:
+        every = set(INDEX.read_text(encoding="utf-8").split("\n")) - {""}
     except OSError:
         return set()
+    return every - set(bad())
+
+
+def alternative(tried: list) -> str:
+    """Another tune to try, at random; empty when there is none."""
+    left = sorted(known() - set(tried))
+    return random.choice(left) if left else ""
+
+
+def probe_all(pause: float = 0.5) -> None:
+    """In the background, try every tune on his list for a second, so that the ones
+    that cannot be played (too fast for the screen, RSID, two SIDs...) are weeded out
+    before he offers them. Remembers what it has done; a network error ends a round."""
+    import sidrender
+    try:
+        done = set(CHECKED.read_text(encoding="utf-8").split("\n"))
+    except OSError:
+        done = set()
+    todo = sorted(known() - done)
+    if todo:
+        print(f"checking {len(todo)} tunes in the background")
+    for path in todo:
+        try:
+            data = fetch(path)
+        except Exception as e:
+            print(f"tune check stopped: {e}")
+            return
+        try:
+            sidrender.render(data, 1.0)
+            mark_ok(path)
+        except sidrender.Unsupported as e:
+            mark_bad(path, str(e))
+        except Exception as e:
+            mark_bad(path, repr(e))
+        time.sleep(pause)
+    if todo:
+        print("tune check done")
 
 
 def favourites() -> list[str]:

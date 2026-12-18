@@ -141,6 +141,12 @@ frame into the chip each interrupt. No tune code ever runs on the C64, so tunes 
 clash with facey's memory, and the hook that plays the frames is only in place while
 music plays. His speech uses Ultimate Audio, not the SID, so he can talk during a tune.
 
+When the server starts it quietly tries every tune on his list for a second, in the
+background (a few minutes for a big collection, once), and remembers the ones that cannot
+be played in `~/.facey64/unplayable.txt` so he is never offered them. If he picks one
+that fails anyway, the server plays another instead, and the title line shows which.
+Delete `unplayable.txt` and `checked.txt` to have them looked at again.
+
 Needs at least 2 MB of REU. Not every tune can be played this way: RSID files, tunes for
 two SID chips, tunes that run faster than the screen (multi-speed) and ones that wait on
 the raster are refused, and Monty says so. Tunes that play samples through the volume

@@ -193,6 +193,9 @@ def main() -> None:
 
         timers: list = []
         music_mode = os.environ.get("MUSIC_MODE", "facey")
+        if music_mode != "ultimate" and music.known():
+            # weed out tunes that cannot be played before he offers them
+            threading.Thread(target=music.probe_all, daemon=True).start()
 
         def cancel_timers() -> None:
             for t in timers:
@@ -240,13 +243,23 @@ def main() -> None:
         def send_tune(path: str, job=None) -> None:
             """Prepare a tune and send it; facey starts it once he has finished
             speaking, and keeps running while it plays."""
-            try:
-                started = time.monotonic()
-                data = (job or music.message_later(path)).result(timeout=300)
-            except Exception as e:      # whatever went wrong, the face carries on
-                print(f"error: {e}")
-                music.PROBLEM = str(e)
-                return
+            started = time.monotonic()
+            tried: list = []
+            while True:
+                try:
+                    data = (job or music.message_later(path)).result(timeout=300)
+                    break
+                except Exception as e:  # whatever went wrong, the face carries on
+                    print(f"error: {e}")
+                    tried.append(path)
+                    job = None
+                    # a tune that cannot be played: try another rather than none
+                    path = music.alternative(tried) if (
+                        len(tried) < 4 and tried[-1] in music.bad()) else ""
+                    if not path:
+                        music.PROBLEM = str(e)
+                        return
+                    print(f"trying {music.title(path)} instead")
             if not client:
                 print("no c64 connected")
                 return
