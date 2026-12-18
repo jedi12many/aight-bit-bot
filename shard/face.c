@@ -350,11 +350,15 @@ static void tell_server(uint8_t byte)
     check("write", ultimate_net_write(sock, &key, 1, &sent));
 }
 
-/* tell the server to start or stop recording */
-static void talk(void)
+/* the face of listening, and of waiting for the answer. By the space key the
+ * server is told (tell); when the server heard the wake word it is the other
+ * way round: it told us. */
+static void begin_listening(uint8_t tell)
 {
-    listening = !listening;
-    if (listening) {
+    if (listening)
+        return;
+    listening = 1;
+    {
         ultimate_audio_stop(0);             /* keep ourselves off the mic */
         talking = 0;
         stop_fx();
@@ -369,16 +373,33 @@ static void talk(void)
         draw_face();
         status("listening... space when done");
         music_duck = 0;                     /* the mic would hear the music */
-        tell_server(0x54);                  /* ascii "T" */
-    } else {
-        mood = THINKING;
-        waiting = 1;
-        draw_face();
-        sting(STING_BLIP);
-        status("");
-        music_duck = 15;                    /* the music is back */
-        tell_server(0x53);                  /* ascii "S" */
+        if (tell)
+            tell_server(0x54);              /* ascii "T" */
     }
+}
+
+static void end_listening(uint8_t tell)
+{
+    if (!listening)
+        return;
+    listening = 0;
+    mood = THINKING;
+    waiting = 1;
+    draw_face();
+    sting(STING_BLIP);
+    status("");
+    music_duck = 15;                        /* the music is back */
+    if (tell)
+        tell_server(0x53);                  /* ascii "S" */
+}
+
+/* tell the server to start or stop recording */
+static void talk(void)
+{
+    if (listening)
+        end_listening(1);
+    else
+        begin_listening(1);
 }
 
 /* the two key lines at the bottom: while music plays, only what works then */
@@ -615,6 +636,20 @@ static int receive_who(void)
     return 1;
 }
 
+/* "AL", then 1: the server heard the wake word and is listening; 0: it has
+ * what was said and is working on it */
+static int receive_listen(void)
+{
+    if (!receive_into(header + 2, 1))
+        return 0;
+    stir();
+    if (header[2])
+        begin_listening(0);
+    else
+        end_listening(0);
+    return 1;
+}
+
 static int receive_now(void)
 {
     if (!receive_into(header + 2, 2))
@@ -642,6 +677,8 @@ static int receive_message(void)
         return receive_music();
     if (header[0] == 0x41 && header[1] == 0x43)     /* ascii "AC": who is active */
         return receive_who();
+    if (header[0] == 0x41 && header[1] == 0x4c)     /* ascii "AL": listening begins or ends */
+        return receive_listen();
     if (header[0] == 0x41 && header[1] == 0x4e)     /* ascii "AN": what is playing */
         return receive_now();
     if (header[0] == 0x41 && header[1] == 0x58) {   /* ascii "AX": stop the music */

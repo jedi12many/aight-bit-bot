@@ -42,3 +42,11 @@ then the name in ASCII. It is sent when the C64 connects and whenever the charac
 changes, and shown on row 22 ("talking to NAME") when no tune is playing.
 
 `AX` (two bytes, no body) stops the music.
+
+## Listening started by the wake word
+
+`AL` and one byte, from the server: 1 means the wake word was heard and the server is
+listening (the C64 shows the listening face, as if space had been pressed, but sends
+nothing back); 0 means it has what was said and is working on it (the waiting face).
+The reply then arrives as usual. Pressing space while the server listens for the
+question sends `S`, which ends it there.

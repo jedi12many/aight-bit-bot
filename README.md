@@ -49,6 +49,18 @@ say> /happy /fireworks we have lift off
 Each line is spoken as typed, with the mood and effect you tag it with. If a
 microphone is set up, space on the C64 records you and the character says it back.
 
+## Hands free: "hey facey"
+
+Say "hey facey" (or "hey" and the name of the character you are talking to, such as
+"hey monty") and he wakes, shows the listening face and takes your question: say it
+straight after ("hey facey, what time is it") or wait for the face. Space still works
+too. The mic on the mini PC stays open, but nothing is recorded to disk or sent anywhere:
+stretches of speech are transcribed on the machine by Whisper and thrown away unless
+they start with the wake phrase. He does not listen while he talks, and by default not
+while a tune plays, since the mic would hear the music (`WAKE_MUSIC=1` changes that).
+`WAKE=0` turns it off. Whisper may hear the name a little differently each time, so
+a few spellings (facey, fasey, fizzy, pacey) are accepted.
+
 ## Make your own characters
 
 Three come with it: the tenant, Monty and Juno (a bright, playful woman with the `en_US-amy-medium` voice, which `install.sh` downloads).

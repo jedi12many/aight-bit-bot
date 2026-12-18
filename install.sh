@@ -71,6 +71,10 @@ PITCH_MONTY=1.12
 LOCATION=$place
 # MIC=plughw:CARD=SoloCast
 # WHISPER_MODEL=base.en
+# "hey facey" (or "hey" and the character's name) wakes him up; 0 turns that off
+#WAKE=1
+# 1 to listen for it while a tune plays too (the mic may hear the music)
+#WAKE_MUSIC=0
 # TENANT_MODEL=claude-haiku-5-5
 # WEB=0
 # SID_ROOT=/USB0/HVSC      where your .sid files are on the Ultimate (then: bot sids)

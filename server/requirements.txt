@@ -1,3 +1,4 @@
 piper-tts
 faster-whisper
 py65
+numpy

@@ -172,6 +172,8 @@ def main() -> None:
     print(f"brain: {MODEL}" if brain else
           "no api key: lines are spoken as typed")
     ears = make_ears()
+    if ears:
+        ears.extra_names = lambda: [os.environ.get("PERSONA") or "tenant"]
     persona = os.environ.get("PERSONA") or "tenant"
     try:
         load_voice(persona)             # so the first reply is not slow
@@ -288,6 +290,8 @@ def main() -> None:
                 return
             music.NOW = path
             music.remember(path)
+            if ears:                    # the mic would hear the tune from the speakers
+                ears.music((len(data) - 5) / 25 / data[4] if data[4] else 0)
             show_now(True)
             nonlocal following
             following = True
@@ -320,6 +324,8 @@ def main() -> None:
         def respond(line: str, heard: bool = False) -> None:
             nonlocal last_now, following, ahead
             start = time.monotonic()
+            if ears:
+                ears.mute(60)           # he must not hear himself
             try:
                 more = False
                 seconds = 0.0
@@ -336,12 +342,16 @@ def main() -> None:
                     if not more:
                         print(f"first audio after {time.monotonic() - start:.1f}s")
                     more = True
+                if ears:
+                    ears.mute(seconds + 1.5)
                 if brain and brain.plays and brain.plays[-1] == "STOP":
                     if client and music_mode != "ultimate":
                         client.sendall(b"AX")
                     cancel_timers()
                     last_now = None
                     following, ahead = False, None
+                    if ears:
+                        ears.music(0)
                 elif brain and brain.plays and music_mode == "ultimate":
                     # the c64 takes a little longer over speech than the sums say, so pad it
                     music_later(brain.plays[-1], seconds * 1.15 + float(
@@ -352,6 +362,8 @@ def main() -> None:
                     show_now()          # perhaps it was just made a favourite
             except (RuntimeError, OSError, subprocess.CalledProcessError) as e:
                 print(f"error: {e}")
+                if ears:
+                    ears.mute(1.5)
                 if heard:
                     send(0, b"")        # take the face out of "thinking"
 
@@ -396,12 +408,30 @@ def main() -> None:
         print(prompt, end="", flush=True)
         while True:
             watch = [server] + ([client] if client else [])
+            if ears and ears.wake:
+                watch.append(ears)
             if watch_stdin:
                 watch.append(sys.stdin)
             try:
                 ready = select.select(watch, [], [])[0]
             except KeyboardInterrupt:
                 break
+
+            if ears in ready:           # the wake word was heard
+                for kind, text in ears.events():
+                    if not client:
+                        continue
+                    try:
+                        client.sendall(b"AL" + (b"\x01" if kind == "listening" else b"\x00"))
+                    except OSError:
+                        drop()
+                        continue
+                    if kind == "heard":
+                        if text:
+                            respond(text, heard=True)
+                        else:
+                            send(0, b"")
+                print(prompt, end="", flush=True)
 
             if server in ready:         # new or restarted c64
                 drop()
@@ -437,6 +467,8 @@ def main() -> None:
                         elif k == TALK:
                             ears.start()
                             print("\nlistening...")
+                        elif k == DONE and ears.hands_free:
+                            ears.finish()       # the wake word began it; the answer follows
                         elif k == DONE:
                             began = time.monotonic()
                             heard = ears.stop()
